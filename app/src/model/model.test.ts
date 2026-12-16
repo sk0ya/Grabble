@@ -1,0 +1,150 @@
+import { describe, expect, it } from 'vitest';
+import { toMarkdown } from './markdown';
+import { moveTo } from './move';
+import { cleanStruct, organizePrompt, parseJson } from './organize';
+import { disp, locations, questions, trail } from './query';
+import { sampleState } from './sample';
+import type { State } from './types';
+
+const nodeIn = (s: State, islandId: string, nodeId: string) =>
+  s.struct!.islands.find((i) => i.id === islandId)?.nodes.find((n) => n.id === nodeId);
+
+describe('cleanStruct', () => {
+  it('壊れた参照・重複・循環を直し、知らない行は捨てる', () => {
+    const s = sampleState();
+    const st = cleanStruct(
+      {
+        islands: [
+          {
+            id: 'i1',
+            title: 'A',
+            shape: 'flow',
+            nodes: [
+              { id: 'n1', label: 'x', parent: 'n2', lines: ['L1', 'L99'] },
+              { id: 'n2', label: '', parent: 'n1', lines: ['L2'] },
+              { id: 'n1', label: 'dup', parent: null, lines: ['L3'] },
+              { id: 'n3', label: 'y', parent: 'nX', lines: ['L1'] },
+            ],
+            edges: [{ from: 'n1', to: 'n2' }, { from: 'n1', to: 'nope' }],
+          },
+          { id: 'i1', title: 'dup island', nodes: [{ id: 'n9', lines: [] }] },
+          { id: 'i2', title: 'empty', nodes: [] },
+        ],
+        loose: ['L4', 'L1', 'L4'],
+      },
+      s,
+    )!;
+    expect(st.islands.map((i) => i.id)).toEqual(['i1']);
+    const [n1, n2, n3] = st.islands[0].nodes;
+    expect(n1.lines).toEqual(['L1']); // L99 は存在しない
+    expect(n2.label).toBe('ターミナルの履歴もでかい'); // 空のラベルは行の文で埋める
+    expect([n1.parent, n2.parent].includes(null)).toBe(true); // 循環は切る
+    expect(n3.parent).toBeNull(); // 無い親
+    expect(n3.lines).toEqual([]); // L1 は二重に入れない
+    expect(st.islands[0].edges).toHaveLength(1);
+    expect(st.loose).toEqual(['L4']);
+  });
+
+  it('形の指定があれば Claude の選んだ形より優先する', () => {
+    const s = { ...sampleState(), force: 'tree' as const };
+    const st = cleanStruct({ islands: [{ id: 'i1', shape: 'flow', nodes: [{ id: 'n1', lines: ['L1'] }] }] }, s)!;
+    expect(st.islands[0].shape).toBe('tree');
+  });
+
+  it('JSON の前後に文や ``` があっても読む', () => {
+    expect(parseJson('はい\n```json\n{"islands":[],"loose":[]}\n```')).toEqual({ islands: [], loose: [] });
+    expect(parseJson('だめ')).toBeNull();
+  });
+});
+
+describe('moveTo', () => {
+  it('自分の子の下へは動かせない', () => {
+    expect(moveTo(sampleState(), 'n1', { type: 'node', id: 'n2' })).toBeNull();
+  });
+
+  it('別の話題の題へ落とすと、その話題の一番上に入り、手で置いた印が付く', () => {
+    const s = sampleState();
+    const st = moveTo(s, 'n6', { type: 'island', id: 'i2' })!;
+    const n6 = st.islands.find((i) => i.id === 'i2')!.nodes.find((n) => n.id === 'n6')!;
+    expect(n6.parent).toBeNull();
+    expect(n6.pinned).toBe(true);
+    expect(nodeIn(s, 'i1', 'n6')).toBeDefined(); // 元の状態は書き換えない
+  });
+
+  it('子ごと動く', () => {
+    const st = moveTo(sampleState(), 'n1', { type: 'node', id: 'n10' })!;
+    const i2 = st.islands.find((i) => i.id === 'i2')!;
+    expect(i2.nodes.map((n) => n.id)).toEqual(expect.arrayContaining(['n1', 'n2', 'n3', 'n4']));
+    expect(i2.nodes.find((n) => n.id === 'n1')!.parent).toBe('n10');
+  });
+
+  it('未分類から項目の下へ、項目から未分類へ、新しい話題へ', () => {
+    const s = sampleState();
+    const a = moveTo(s, 'zL9', { type: 'node', id: 'n10' })!;
+    expect(a.loose).toEqual([]);
+    const egg = a.islands[1].nodes.find((n) => n.lines[0] === 'L9')!;
+    expect(egg.parent).toBe('n10');
+    const b = moveTo({ ...s, struct: a }, egg.id, { type: 'loose' })!;
+    expect(b.loose).toEqual(['L9']);
+    const c = moveTo(s, 'n11', { type: 'new' })!;
+    expect(c.islands).toHaveLength(3);
+    expect(c.islands[2].nodes[0].id).toBe('n11');
+  });
+
+  it('最後の項目を動かした話題は消える', () => {
+    const s = sampleState();
+    let st = moveTo(s, 'n10', { type: 'loose' })!;
+    st = moveTo({ ...s, struct: st }, 'n11', { type: 'loose' })!;
+    expect(st.islands.map((i) => i.id)).toEqual(['i1']);
+  });
+});
+
+describe('画面に出す情報', () => {
+  it('行のある項目は打った文をそのまま出す（要約で削らない）', () => {
+    const s = sampleState();
+    expect(disp(s, nodeIn(s, 'i1', 'n2')!)).toBe('WebView2 が重いのでは');
+    expect(disp(s, nodeIn(s, 'i1', 'n6')!)).toBe('どこまで減れば「軽い」と言えるのか');
+    expect(disp(s, nodeIn(s, 'i1', 'n1')!)).toBe('疑わしいところ');
+  });
+
+  it('話題の移り変わりは続く話題をまとめる', () => {
+    expect(trail(sampleState()).map((t) => [t.label, t.count])).toEqual([
+      ['メモリが重い件', 6],
+      ['LLM', 2],
+      ['卵', 1],
+    ]);
+  });
+
+  it('未解決の問い', () => {
+    expect(questions(sampleState())).toEqual([
+      'GC の設定で変わる？',
+      'どこまで減れば「軽い」と言えるのか',
+      '見えてないペインは寝かせていいのか',
+    ]);
+  });
+
+  it('置き場所は話題と親で表す', () => {
+    const loc = locations(sampleState().struct);
+    expect(loc.get('n2')).toBe('i1/n1');
+    expect(loc.get('zL9')).toBe('~');
+  });
+
+  it('Markdown は話題ごとの見出しと箇条書き', () => {
+    const md = toMarkdown(sampleState());
+    expect(md).toContain('# メモリが重い件\n\n- 疑わしいところ\n  - WebView2 が重いのでは');
+    expect(md).toContain('  - ? どこまで減れば「軽い」と言えるのか');
+    expect(md).toContain('# 未分類\n\n- 卵');
+  });
+});
+
+describe('organizePrompt', () => {
+  it('前回の形・指示・行を渡し、見直しのときだけ見直しを頼む', () => {
+    const s = { ...sampleState(), rules: [{ id: 'R1', text: '家賃と卵は買い物' }] };
+    const p = organizePrompt(s, false);
+    expect(p).toContain('- 家賃と卵は買い物');
+    expect(p).toContain('"id":"i1"');
+    expect(p).toContain('L9: 卵');
+    expect(p).not.toContain('全体の見直し');
+    expect(organizePrompt(s, true)).toContain('全体の見直し');
+  });
+});

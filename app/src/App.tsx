@@ -1,0 +1,482 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { host } from './bridge';
+import { Hand } from './components/Hand';
+import { MapView } from './components/MapView';
+import { attachDrag } from './drag';
+import { askClaude, canAskClaude, loadState, saveState, type ClaudeReply } from './host';
+import { toMarkdown } from './model/markdown';
+import { moveTo } from './model/move';
+import { cleanStruct, organizePrompt, parseJson, reflectPrompt } from './model/organize';
+import { allNodes, disp, idsOf, locations, placed, questions, textOf, trail } from './model/query';
+import { freshState } from './model/sample';
+import { isQ, isRule, type Force, type State, type Usage } from './model/types';
+import { drawArrows, play, rects, reduced, stopMotion } from './motion';
+
+/** 入力が止まってから整理するまでの間。 */
+const IDLE_MS = 1800;
+
+type Status = { text: string; kind?: 'busy' | 'err' };
+
+const stamp = (s: State) => s.lines.map((l) => l.id).join(',') + '|' + s.rules.map((r) => r.id).join(',');
+
+function addUsage(u: Usage, r: ClaudeReply['usage']): Usage {
+  if (!r) return { ...u, calls: u.calls + 1 };
+  return {
+    calls: u.calls + 1,
+    input: u.input + r.input + (r.cacheRead ?? 0) + (r.cacheWrite ?? 0),
+    output: u.output + r.output,
+  };
+}
+
+const NO_HOST = 'Claude を呼べるホストがありません。Loomo のペインか、開発サーバー（npm run dev）で開いてください';
+
+export default function App() {
+  const [s, setS] = useState<State | null>(null);
+  const sRef = useRef<State | null>(null);
+  const [prevIds, setPrevIds] = useState<Set<string>>(new Set());
+  const [status, setStatus] = useState<Status>({ text: '' });
+  const [meta, setMeta] = useState<string | null>(null);
+  const [copyText, setCopyText] = useState<string | null>(null);
+  const [undo, setUndo] = useState<State | null>(null);
+
+  const mapWrap = useRef<HTMLDivElement>(null);
+  const toolbar = useRef<HTMLDivElement>(null);
+  const linesEl = useRef<HTMLUListElement>(null);
+  const hand = useRef<HTMLDivElement>(null);
+  const newZone = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+
+  const busy = useRef(false);
+  const again = useRef(false);
+  const dirty = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const undoTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const anim = useRef<{ before: Map<string, DOMRect>; prevLoc: Map<string, string> } | null>(null);
+
+  /** 状態を変えて保存する。非同期の処理からも最新を読めるよう、ref と同時に持つ。 */
+  const update = useCallback((fn: (x: State) => State) => {
+    if (!sRef.current) return;
+    const n = fn(sRef.current);
+    sRef.current = n;
+    setS(n);
+    saveState(n);
+  }, []);
+
+  useEffect(() => {
+    const theme = new URLSearchParams(location.search).get('theme');
+    if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+    void loadState().then((st) => {
+      sRef.current = st;
+      setS(st);
+      if (!canAskClaude()) setStatus({ text: NO_HOST, kind: 'err' });
+    });
+  }, []);
+
+  const schedule = useCallback(() => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => void organizeRef.current(false), IDLE_MS);
+  }, []);
+
+  const organize = async (rethink: boolean) => {
+    clearTimeout(timer.current);
+    const cur = sRef.current;
+    if (!cur) return;
+    if (!canAskClaude()) return setStatus({ text: NO_HOST, kind: 'err' });
+    if (busy.current) {
+      again.current = true;
+      return;
+    }
+    if (!cur.lines.length) {
+      update((x) => ({ ...x, struct: null }));
+      dirty.current = false;
+      return setStatus({ text: '' });
+    }
+    busy.current = true;
+    again.current = false;
+    setStatus({ text: rethink ? '全体を整理し直しています…' : '整理しています…', kind: 'busy' });
+    const snap = stamp(cur);
+    try {
+      const r = await askClaude(organizePrompt(cur, rethink), rethink ? 'smart' : 'fast');
+      busy.current = false;
+      const now = sRef.current!;
+      const st = cleanStruct(parseJson(r.text), now);
+      if (!st) {
+        update((x) => ({ ...x, usage: addUsage(x.usage, r.usage) }));
+        return setStatus({ text: 'Claude の応答を読み取れませんでした。「今すぐ整理」で再試行してください', kind: 'err' });
+      }
+      if (mapWrap.current) anim.current = { before: rects(mapWrap.current), prevLoc: locations(now.struct) };
+      setPrevIds(idsOf(now.struct));
+      dirty.current = stamp(now) !== snap;
+      update((x) => ({ ...x, struct: st, usage: addUsage(x.usage, r.usage) }));
+      setStatus(dirty.current ? { text: '整理しています…', kind: 'busy' } : { text: '整理しました' });
+      if (dirty.current || again.current) schedule();
+    } catch (e) {
+      busy.current = false;
+      setStatus({ text: '整理に失敗しました：' + (e instanceof Error ? e.message : String(e)), kind: 'err' });
+    }
+  };
+  const organizeRef = useRef(organize);
+  organizeRef.current = organize;
+
+  // 整理の結果が描かれたら、前の位置から動かす
+  useLayoutEffect(() => {
+    const a = anim.current;
+    if (!a || !s || !mapWrap.current || !linesEl.current || !hand.current) return;
+    anim.current = null;
+    void play({
+      root: mapWrap.current,
+      scroller: mapWrap.current,
+      lines: linesEl.current,
+      hand: hand.current,
+      before: a.before,
+      prevLoc: a.prevLoc,
+      nowLoc: locations(s.struct),
+    });
+  }, [s?.struct]);
+
+  // 矢印は描くたびに引き直す（大きさが変わったときも）
+  useLayoutEffect(() => drawArrows(mapWrap.current));
+  useEffect(() => {
+    const el = mapWrap.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => drawArrows(el));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [s !== null]);
+
+  // 入力した行の一覧は、いちばん下（新しい行）を見せる
+  useLayoutEffect(() => {
+    const ul = linesEl.current;
+    if (ul) ul.scrollTop = ul.scrollHeight;
+  }, [s?.lines.length]);
+
+  useEffect(() => {
+    const area = mapWrap.current;
+    const zone = newZone.current;
+    if (!area || !zone) return;
+    return attachDrag({
+      area,
+      newZone: zone,
+      zoneAnchor: () => toolbar.current,
+      enabled: () => !!sRef.current?.struct,
+      onDrop: (key, tg) => {
+        const cur = sRef.current;
+        if (!cur) return;
+        const st = moveTo(cur, key, tg);
+        if (!st) return;
+        setPrevIds(idsOf(cur.struct));
+        update((x) => ({ ...x, struct: st }));
+        setStatus({ text: '移動しました。この位置は今後の整理でも維持されます' });
+        schedule();
+      },
+    });
+  }, [s !== null, update, schedule]);
+
+  if (!s) return null;
+
+  const addLine = (raw: string) => {
+    const t = raw.trim();
+    if (!t) return;
+    if (isRule(t)) {
+      update((x) => ({ ...x, seq: x.seq + 1, rules: [...x.rules, { id: 'R' + (x.seq + 1), text: t.replace(/^[!！]\s*/, '') }] }));
+      setStatus({ text: '指示を受け付けました。入力が止まったら整理し直します' });
+    } else {
+      update((x) => ({ ...x, seq: x.seq + 1, lines: [...x.lines, { id: 'L' + (x.seq + 1), text: t }] }));
+      setStatus({ text: '入力が止まったら整理します' });
+    }
+    dirty.current = true;
+    schedule();
+  };
+
+  const setForce = (f: Force) => {
+    const cur = sRef.current!;
+    if (cur.struct && f !== 'auto' && mapWrap.current) {
+      // 形の切り替えは置き場所を変えないので、前の置き場所をそのまま渡す（手は出ない）
+      anim.current = { before: rects(mapWrap.current), prevLoc: locations(cur.struct) };
+      setPrevIds(idsOf(cur.struct));
+      update((x) => ({
+        ...x,
+        force: f,
+        struct: x.struct && { ...x.struct, islands: x.struct.islands.map((i) => ({ ...i, shape: f })) },
+      }));
+    } else update((x) => ({ ...x, force: f }));
+    void organize(false);
+  };
+
+  const reflect = async () => {
+    const cur = sRef.current!;
+    if (!canAskClaude()) return setStatus({ text: NO_HOST, kind: 'err' });
+    if (!cur.lines.length) return setStatus({ text: 'まだ何も入力されていません' });
+    setMeta('考え方を振り返っています…');
+    try {
+      const r = await askClaude(reflectPrompt(cur), 'smart');
+      update((x) => ({ ...x, usage: addUsage(x.usage, r.usage) }));
+      setMeta(r.text || '（応答が空でした）');
+    } catch (e) {
+      setMeta('振り返りに失敗しました：' + (e instanceof Error ? e.message : String(e)));
+    }
+  };
+
+  const copy = async () => {
+    const md = toMarkdown(sRef.current!);
+    setCopyText(null);
+    try {
+      await navigator.clipboard.writeText(md);
+      setStatus({ text: 'Markdown をコピーしました' });
+    } catch {
+      setCopyText(md);
+    }
+  };
+
+  const clearAll = () => {
+    const cur = sRef.current!;
+    if (!cur.lines.length && !cur.rules.length) return;
+    stopMotion(hand.current);
+    setUndo(cur);
+    clearTimeout(undoTimer.current);
+    undoTimer.current = setTimeout(() => setUndo(null), 8000);
+    setPrevIds(new Set());
+    update((x) => freshState(x));
+    setStatus({ text: '' });
+  };
+
+  /** 項目をクリックすると、その項目への指示を書き始める。 */
+  const pick = (e: MouseEvent | KeyboardEvent) => {
+    const el = (e.target as Element).closest<HTMLElement>('[data-pick],[data-pickline]');
+    if (!el) return;
+    let label = '';
+    if (el.dataset.pickline) label = textOf(s, el.dataset.pickline);
+    else {
+      const n = allNodes(s.struct).find((x) => x.id === el.dataset.pick);
+      if (n) label = disp(s, n);
+    }
+    if (!label || !input.current) return;
+    input.current.value = `! 「${label}」は `;
+    input.current.focus();
+    input.current.setSelectionRange(input.current.value.length, input.current.value.length);
+  };
+
+  const qs = questions(s);
+  const steps = s.struct ? trail(s) : [];
+  const done = placed(s.struct);
+  const loose = new Set(s.struct?.loose ?? []);
+  const waiting = s.struct ? s.lines.filter((l) => !done.has(l.id)) : [];
+  const u = s.usage;
+
+  return (
+    <>
+      <header>
+        <h1>Grabble</h1>
+        <p>
+          思いついたことを下の欄に1行ずつ入力してください。入力が少し止まると、Claude が話題ごとに整理します。項目はドラッグして自分で動かすこともできます。
+        </p>
+      </header>
+      <main>
+        <section aria-label="整理結果">
+          <div className="row" ref={toolbar}>
+            <div className="seg" role="group" aria-label="表示形式">
+              {(
+                [
+                  ['auto', '自動'],
+                  ['tree', 'ツリー'],
+                  ['flow', 'フロー図'],
+                ] as const
+              ).map(([f, label]) => (
+                <button key={f} aria-pressed={s.force === f} onClick={() => setForce(f)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            <button className="main" onClick={() => void organize(false)}>
+              今すぐ整理
+            </button>
+            <button onClick={() => void organize(true)}>全体を整理し直す</button>
+            <button onClick={() => void reflect()}>考え方を振り返る</button>
+            <button onClick={() => void copy()}>Markdown をコピー</button>
+            <span className={`status ${status.kind ?? ''}`} role="status">
+              {status.text}
+            </span>
+          </div>
+          {copyText !== null && (
+            <div className="copybox">
+              <p className="hint">自動でコピーできませんでした。下の文字を選択してコピーしてください。</p>
+              <textarea readOnly value={copyText} aria-label="Markdown" onFocus={(e) => e.target.select()} />
+            </div>
+          )}
+          {steps.length > 0 && (
+            <nav className="trail" aria-label="話題の移り変わり">
+              <span className="lab">話題の移り変わり</span>
+              {steps.map((st, k) => (
+                <span key={k} className="step">
+                  {k > 0 && (
+                    <span className="to" aria-hidden="true">
+                      →
+                    </span>
+                  )}
+                  <button
+                    className={`${st.home === '~' ? 'lz' : ''}${k === steps.length - 1 ? ' now' : ''}`}
+                    title={`${st.count}行`}
+                    onClick={() =>
+                      document
+                        .getElementById(st.home === '~' ? 'loose' : 'isl-' + st.home)
+                        ?.scrollIntoView({ block: 'start', behavior: reduced() ? 'auto' : 'smooth' })
+                    }
+                  >
+                    {st.label.length > 24 ? st.label.slice(0, 23) + '…' : st.label}
+                    {st.count > 1 && st.home !== '~' ? ` ×${st.count}` : ''}
+                  </button>
+                </span>
+              ))}
+            </nav>
+          )}
+          {meta !== null && (
+            <div className="meta">
+              <div className="row between">
+                <h2>考え方の振り返り</h2>
+                <button onClick={() => setMeta(null)}>閉じる</button>
+              </div>
+              <p>{meta}</p>
+            </div>
+          )}
+          <div
+            className="mapwrap"
+            ref={mapWrap}
+            onClick={pick}
+            onKeyDown={(e) => {
+              if ((e.key === 'Enter' || e.key === ' ') && (e.target as Element).closest('[data-pick],[data-pickline]')) {
+                e.preventDefault();
+                pick(e);
+              }
+            }}
+          >
+            {qs.length > 0 && (
+              <div className="qs">
+                <h2>未解決の問い（{qs.length}）</h2>
+                <ul>
+                  {qs.map((q) => (
+                    <li key={q}>{q}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <MapView state={s} prevIds={prevIds} />
+            {waiting.length > 0 && (
+              <div className="wait">
+                <h2>まだ整理されていない行</h2>
+                <div>
+                  {waiting.map((l) => (
+                    <span key={l.id}>{l.text}</span>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+          <div className="newzone" ref={newZone} hidden>
+            ここにドロップすると新しい話題になります
+          </div>
+        </section>
+        <section aria-label="入力した行">
+          {s.sample && (
+            <div className="note">
+              これはサンプルのメモです。
+              <button
+                onClick={() => {
+                  setPrevIds(new Set());
+                  update((x) => ({ ...freshState(x), seq: 0 }));
+                  setStatus({ text: '' });
+                  input.current?.focus();
+                }}
+              >
+                サンプルを消して始める
+              </button>
+            </div>
+          )}
+          <h2>入力した行（{s.lines.length}）</h2>
+          <ul className="lines" ref={linesEl}>
+            {s.lines.map((l) => (
+              <li
+                key={l.id}
+                data-l={l.id}
+                className={`${isQ(l.text) ? 'q' : ''}${s.struct && !done.has(l.id) ? ' wait' : ''}${loose.has(l.id) ? ' lz' : ''}`}
+              >
+                <span>{l.text}</span>
+                <button
+                  className="x"
+                  aria-label="この行を削除"
+                  onClick={() => {
+                    update((x) => ({ ...x, lines: x.lines.filter((y) => y.id !== l.id) }));
+                    dirty.current = true;
+                    schedule();
+                  }}
+                >
+                  ×
+                </button>
+              </li>
+            ))}
+          </ul>
+          {s.rules.length > 0 && <h2>整理への指示</h2>}
+          <div className="rules">
+            {s.rules.map((r) => (
+              <div key={r.id}>
+                <span>{r.text}</span>
+                <button
+                  className="x"
+                  aria-label="この指示を取り消す"
+                  onClick={() => {
+                    update((x) => ({ ...x, rules: x.rules.filter((y) => y.id !== r.id) }));
+                    dirty.current = true;
+                    setStatus({ text: '指示を取り消しました。入力が止まったら整理し直します' });
+                    schedule();
+                  }}
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+          </div>
+          <div className="row">
+            <button onClick={clearAll}>すべて消去</button>
+          </div>
+        </section>
+      </main>
+      <footer>
+        <input
+          ref={input}
+          autoFocus
+          autoComplete="off"
+          placeholder="思いついたことを1行入力して Enter"
+          aria-label="1行を入力"
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              addLine(e.currentTarget.value);
+              e.currentTarget.value = '';
+            } else if (dirty.current) schedule();
+          }}
+        />
+        <p className="hint">
+          行頭に <b>?</b> を付けると問いになります。<b>!</b> を付けると整理への指示になります（例：! 家賃と卵は買い物にまとめて）。項目をクリックすると、その項目への指示を書き始められます。
+        </p>
+        <p className="hint">
+          {u.calls > 0 &&
+            `Claude の呼び出し：${u.calls} 回／入力 ${u.input.toLocaleString()} トークン／出力 ${u.output.toLocaleString()} トークン`}
+          {host() && <span className="hostname">　ホスト：{host()}</span>}
+        </p>
+      </footer>
+      {undo && (
+        <div className="toast">
+          <span>すべて消去しました</span>
+          <button
+            onClick={() => {
+              update(() => undo);
+              setUndo(null);
+            }}
+          >
+            元に戻す
+          </button>
+        </div>
+      )}
+      <Hand ref={hand} />
+    </>
+  );
+}
