@@ -38,6 +38,8 @@ export default function App() {
   const [meta, setMeta] = useState<string | null>(null);
   const [copyText, setCopyText] = useState<string | null>(null);
   const [undo, setUndo] = useState<State | null>(null);
+  /** 狭い幅で、入力した行の一覧を開いているか（広い幅では常に出す）。 */
+  const [sideOpen, setSideOpen] = useState(false);
 
   const mapWrap = useRef<HTMLDivElement>(null);
   const toolbar = useRef<HTMLDivElement>(null);
@@ -65,6 +67,7 @@ export default function App() {
   useEffect(() => {
     const theme = new URLSearchParams(location.search).get('theme');
     if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+    if (host()) document.documentElement.dataset.host = host();
     void loadState().then((st) => {
       sRef.current = st;
       setS(st);
@@ -273,7 +276,7 @@ export default function App() {
       </header>
       <main>
         <section aria-label="整理結果">
-          <div className="row" ref={toolbar}>
+          <div className="row toolbar" ref={toolbar}>
             <div className="seg" role="group" aria-label="表示形式">
               {(
                 [
@@ -375,10 +378,10 @@ export default function App() {
             ここにドロップすると新しい話題になります
           </div>
         </section>
-        <section aria-label="入力した行">
+        <section className={`side${sideOpen ? ' open' : ''}`} aria-label="入力した行">
           {s.sample && (
             <div className="note">
-              これはサンプルのメモです。
+              サンプルのメモです。
               <button
                 onClick={() => {
                   setPrevIds(new Set());
@@ -391,7 +394,10 @@ export default function App() {
               </button>
             </div>
           )}
-          <h2>入力した行（{s.lines.length}）</h2>
+          <h2 className="plain">入力した行（{s.lines.length}）</h2>
+          <button className="toggle" aria-expanded={sideOpen} onClick={() => setSideOpen(!sideOpen)}>
+            {sideOpen ? '▾' : '▸'} 入力した行（{s.lines.length}）{s.rules.length > 0 ? `・指示（${s.rules.length}）` : ''}
+          </button>
           <ul className="lines" ref={linesEl}>
             {s.lines.map((l) => (
               <li
@@ -414,7 +420,7 @@ export default function App() {
               </li>
             ))}
           </ul>
-          {s.rules.length > 0 && <h2>整理への指示</h2>}
+          {s.rules.length > 0 && <h2 className="rules-h">整理への指示</h2>}
           <div className="rules">
             {s.rules.map((r) => (
               <div key={r.id}>
@@ -434,7 +440,7 @@ export default function App() {
               </div>
             ))}
           </div>
-          <div className="row">
+          <div className="row clear">
             <button onClick={clearAll}>すべて消去</button>
           </div>
         </section>
@@ -455,7 +461,12 @@ export default function App() {
           }}
         />
         <p className="hint">
-          行頭に <b>?</b> を付けると問いになります。<b>!</b> を付けると整理への指示になります（例：! 家賃と卵は買い物にまとめて）。項目をクリックすると、その項目への指示を書き始められます。
+          <span className="long">
+            行頭に <b>?</b> を付けると問いになります。<b>!</b> を付けると整理への指示になります（例：! 家賃と卵は買い物にまとめて）。項目をクリックすると、その項目への指示を書き始められます。
+          </span>
+          <span className="short">
+            行頭の <b>?</b> で問い、<b>!</b> で整理への指示。項目をクリックすると、その項目への指示を書けます。
+          </span>
         </p>
         <p className="hint">
           {u.calls > 0 &&
