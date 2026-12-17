@@ -451,7 +451,14 @@ export default function App() {
             </div>
           )}
           <button className="toggle" aria-expanded={sideOpen} onClick={toggleSide} title={sideOpen ? '畳む' : '開く'}>
-            {sideOpen ? '▾' : '▸'} 入力した行（{s.lines.length}）{s.rules.length > 0 ? `・指示（${s.rules.length}）` : ''}
+            {/* 矢印は畳まれる向き：広い幅では右端へ、狭い幅では下で上下に */}
+            <span className="arrow">{narrow ? (sideOpen ? '▾' : '▸') : sideOpen ? '▸' : '◂'}</span> 入力した行（
+            <span className="num">{s.lines.length}</span>）
+            {s.rules.length > 0 && (
+              <>
+                ・指示（<span className="num">{s.rules.length}</span>）
+              </>
+            )}
           </button>
           <ul className="lines" ref={linesEl}>
             {s.lines.map((l) => (

@@ -182,9 +182,16 @@ body.dragging, body.dragging * { cursor: grabbing !important; }
 .side .toggle { display: block; text-align: left; border: 0; background: none; padding: 0; min-height: 24px; color: var(--mute); font-weight: 600; }
 .side .toggle:hover { color: var(--ink); }
 .side:not(.open) .lines, .side:not(.open) .rules, .side:not(.open) .rules-h, .side:not(.open) .clear { display: none; }
-/* 畳むと下の1行になり、空いた幅を整理結果に回す */
-main.folded { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
-main.folded > .side { padding-block: 5px; }
+/* 広い幅では、畳んでも場所を変えない。右端の細い帯になり、帯のどこを押しても開く */
+@media (min-width: 821px) {
+  main.folded { grid-template-columns: minmax(0, 1fr) 34px; }
+  main.folded > .side { padding: 0; }
+  main.folded > .side .note { display: none; }
+  main.folded > .side .toggle { flex: 1; writing-mode: vertical-rl; padding: 12px 0; line-height: 34px; border-radius: 10px; }
+  main.folded > .side .toggle .num { text-combine-upright: all; }
+  main.folded > .side .toggle .arrow { display: inline-block; writing-mode: horizontal-tb; }
+  main.folded > .side .toggle:focus-visible { outline-offset: -2px; }
+}
 /* 説明は広い幅では長い版、狭い幅では短い版 */
 .hint .short { display: none; }
 /* 狭い幅（Loomo の右の領域など）：整理結果を上の大部分に、入力した行は下に低く畳み、入力欄は常に一番下に見せる */
