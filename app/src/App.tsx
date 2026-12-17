@@ -7,10 +7,10 @@ import { askClaude, canAskClaude, loadState, saveState, type ClaudeReply } from 
 import { toMarkdown } from './model/markdown';
 import { moveTo } from './model/move';
 import { applyOps, cleanStruct, organizeMode, organizePrompt, parseJson, reflectPrompt } from './model/organize';
-import { allNodes, disp, idsOf, locations, placed, questions, textOf, trail } from './model/query';
+import { allNodes, disp, idsOf, locations, placed, textOf, trail } from './model/query';
 import { freshState } from './model/sample';
 import { isQ, isRule, type Force, type State, type Usage } from './model/types';
-import { drawArrows, play, rects, reduced, stopMotion } from './motion';
+import { drawArrows, play, rects, reduced, startWander, stopMotion } from './motion';
 
 /** 入力が止まってから整理するまでの間。 */
 const IDLE_MS = 1800;
@@ -124,6 +124,10 @@ export default function App() {
   };
   const organizeRef = useRef(organize);
   organizeRef.current = organize;
+
+  // マスターハンドはふだんも画面の中にいて、うろついている
+  const ready = !!s;
+  useEffect(() => (ready && hand.current ? startWander(hand.current) : undefined), [ready]);
 
   // 整理の結果が描かれたら、前の位置から動かす
   useLayoutEffect(() => {
@@ -263,7 +267,6 @@ export default function App() {
     input.current.setSelectionRange(input.current.value.length, input.current.value.length);
   };
 
-  const qs = questions(s);
   const steps = s.struct ? trail(s) : [];
   const done = placed(s.struct);
   const loose = new Set(s.struct?.loose ?? []);
@@ -356,16 +359,6 @@ export default function App() {
               }
             }}
           >
-            {qs.length > 0 && (
-              <div className="qs">
-                <h2>未解決の問い（{qs.length}）</h2>
-                <ul>
-                  {qs.map((q) => (
-                    <li key={q}>{q}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
             <MapView state={s} prevIds={prevIds} />
             {waiting.length > 0 && (
               <div className="wait">

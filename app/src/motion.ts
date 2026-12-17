@@ -1,6 +1,7 @@
 /**
- * 整理の動き。マスターハンド（白い手袋）が右上から出てきて、置き場所が変わった項目だけを1つずつ
- * 掴んで持ち上げ、運んで下ろす。周りが詰まって位置がずれただけの項目は、手を使わずにすっと寄せる。
+ * 整理の動き。マスターハンド（白い小さな手袋）はふだんも画面の中を自由にうろついていて、整理が来ると
+ * 置き場所が変わった項目だけを1つずつ掴んで持ち上げ、運んで下ろす。周りが詰まって位置がずれただけの項目と、
+ * 未分類に置かれた項目は、手を使わずにすっと寄せる（未分類は整理の行き先ではない）。
  * 行き先が見えていなければ地図を自動でスクロールする。
  *
  * React の描画の外で DOM を直接動かす：描画前の位置（before）を取っておき、描画後に差分だけ動かす。
@@ -126,18 +127,66 @@ export interface PlayArgs {
 }
 
 let playing = 0;
-let hx = 0;
-let hy = 0;
+/** 整理の動きの最中か。うろつきはこの間止まる。持ち主は playing を進めた側（play / stopMotion）。 */
+let working = false;
+let cur: Animation | null = null;
 
-function handTo(hand: HTMLElement, x: number, y: number, ms: number) {
-  const a = hand.animate([{ transform: `translate(${hx}px,${hy}px)` }, { transform: `translate(${x}px,${y}px)` }], {
+/** 手の今の位置（動いている途中でも）。 */
+function handAt(hand: HTMLElement): [number, number] {
+  const t = getComputedStyle(hand).transform;
+  if (!t || t === 'none') return [innerWidth - 40, 60];
+  const m = new DOMMatrix(t);
+  return [m.e, m.f];
+}
+
+function handTo(hand: HTMLElement, x: number, y: number, ms: number, easing = EASE) {
+  const [x0, y0] = handAt(hand);
+  cur?.cancel();
+  hand.style.transform = `translate(${x}px,${y}px)`;
+  const a = hand.animate([{ transform: `translate(${x0}px,${y0}px)` }, { transform: `translate(${x}px,${y}px)` }], {
     duration: ms,
-    easing: EASE,
-    fill: 'forwards',
+    easing,
   });
-  hx = x;
-  hy = y;
+  cur = a;
   return a.finished.catch(() => {});
+}
+
+const clampX = (x: number) => Math.max(30, Math.min(innerWidth - 30, x));
+const clampY = (y: number) => Math.max(40, Math.min(innerHeight - 20, y));
+
+/** ふだんの手：画面の中を自由にうろつく。整理の動きの間は止まり、終わると今の場所からまた歩き出す。 */
+export function startWander(hand: HTMLElement): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let alive = true;
+  hand.hidden = false;
+  const [x0, y0] = handAt(hand);
+  hand.style.transform = `translate(${clampX(x0)}px,${clampY(y0)}px)`;
+  const step = () => {
+    timer = setTimeout(async () => {
+      if (!working && !reduced()) {
+        const [x, y] = handAt(hand);
+        // たいていは近くへふらっと、ときどき遠くへ
+        const r = Math.random() < 0.3 ? Math.max(innerWidth, innerHeight) : 180;
+        const nx = clampX(x + (Math.random() * 2 - 1) * r);
+        const ny = clampY(y + (Math.random() * 2 - 1) * r);
+        await handTo(hand, nx, ny, Math.min(4500, 900 + Math.hypot(nx - x, ny - y) * 8), 'ease-in-out');
+      }
+      if (alive) step();
+    }, 800 + Math.random() * 2200);
+  };
+  step();
+  const onResize = () => {
+    if (working) return;
+    const [x, y] = handAt(hand);
+    cur?.cancel();
+    hand.style.transform = `translate(${clampX(x)}px,${clampY(y)}px)`;
+  };
+  addEventListener('resize', onResize);
+  return () => {
+    alive = false;
+    clearTimeout(timer);
+    removeEventListener('resize', onResize);
+  };
 }
 
 export async function play({ root, scroller, lines, hand, before, prevLoc, nowLoc }: PlayArgs): Promise<void> {
@@ -171,7 +220,9 @@ export async function play({ root, scroller, lines, hand, before, prevLoc, nowLo
     const dx = from.left - now.left;
     const dy = from.top - now.top;
     if (Math.abs(dx) + Math.abs(dy) < 3) continue;
-    const real = isNew || (known && prevLoc.get(key) !== nowLoc.get(key));
+    // 未分類へ置くのは整理の行き先ではないので、手で運ばない
+    const toLoose = nowLoc.get(key) === '~';
+    const real = !toLoose && (isNew || (known && prevLoc.get(key) !== nowLoc.get(key)));
     moves.push({ el, dx, dy, from, isNew, real, held: true });
   }
   if (!moves.length) return;
@@ -200,12 +251,8 @@ export async function play({ root, scroller, lines, hand, before, prevLoc, nowLo
     m.el.style.transform = m.el.style.opacity = m.el.style.zIndex = '';
     return a.finished.catch(() => {});
   };
-  const home = (): [number, number] => [innerWidth + 60, -60];
-  if (hand.hidden) {
-    [hx, hy] = home();
-    hand.style.transform = `translate(${hx}px,${hy}px)`;
-    hand.hidden = false;
-  }
+  working = true;
+  hand.hidden = false;
   hand.classList.remove('grab');
   for (const m of carry.slice(0, HAND_LIMIT)) {
     if (token !== playing) return;
@@ -248,12 +295,13 @@ export async function play({ root, scroller, lines, hand, before, prevLoc, nowLo
   const rest = carry.slice(HAND_LIMIT);
   if (rest.length) await Promise.all(rest.map((m) => drop(m, 700)));
   drawArrows(root);
-  await handTo(hand, ...home(), 600);
-  if (token === playing) hand.hidden = true;
+  // 手はその場に残り、またうろつき出す
+  working = false;
 }
 
-/** 動きを途中でやめる（全部消したとき等）。 */
+/** 動きを途中でやめる（全部消したとき等）。手はその場に残り、またうろつく。 */
 export function stopMotion(hand: HTMLElement | null) {
   playing++;
-  if (hand) hand.hidden = true;
+  working = false;
+  hand?.classList.remove('grab');
 }

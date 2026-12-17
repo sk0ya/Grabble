@@ -22,11 +22,11 @@ const FIST = (
   </>
 );
 
-/** マスターハンド。motion.ts が位置と握り（.grab）を動かす。 */
+/** マスターハンド。文字より目立たない大きさ。motion.ts が位置と握り（.grab）を動かす。 */
 export const Hand = forwardRef<HTMLDivElement>(function Hand(_, ref) {
   return (
     <div ref={ref} className="hand" hidden aria-hidden="true">
-      <svg viewBox="0 0 64 64" width="66" height="66">
+      <svg viewBox="0 0 64 64" width="34" height="34">
         <defs>
           <linearGradient id="gl" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0" stopColor="#ffffff" />
