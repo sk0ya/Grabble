@@ -6,6 +6,11 @@ import { disp, locations, questions, trail } from './query';
 import { sampleState } from './sample';
 import type { State } from './types';
 
+const askText = (s: State, rethink: boolean) => {
+  const a = organizePrompt(s, rethink);
+  return a.system + '\n' + a.prompt;
+};
+
 const nodeIn = (s: State, islandId: string, nodeId: string) =>
   s.struct!.islands.find((i) => i.id === islandId)?.nodes.find((n) => n.id === nodeId);
 
@@ -140,12 +145,12 @@ describe('画面に出す情報', () => {
 describe('organizePrompt', () => {
   it('前回の形・指示・行を渡し、見直しのときだけ見直しを頼む', () => {
     const s = { ...sampleState(), rules: [{ id: 'R1', text: '家賃と卵は買い物' }] };
-    const p = organizePrompt(s, false);
+    const p = askText(s, false);
     expect(p).toContain('- 家賃と卵は買い物');
     expect(p).toContain('"id":"i1"');
     expect(p).toContain('L9: 卵');
     expect(p).not.toContain('全体の見直し');
-    expect(organizePrompt(s, true)).toContain('全体の見直し');
+    expect(askText(s, true)).toContain('全体の見直し');
   });
 
   it('前回の形は既定値のキーを省いて渡し、省いた形を cleanStruct が元どおりに読む', () => {
@@ -175,10 +180,22 @@ describe('applyOps（差分の返事）', () => {
     expect(organizeMode(s, false)).toBe('ops');
     expect(organizeMode(s, true)).toBe('full');
     expect(organizeMode({ ...s, struct: null }, false)).toBe('full');
-    const p = organizePrompt(s, false);
+    const p = askText(s, false);
     expect(p).toContain('{"ops":[');
     expect(p).toContain('新しい島の id は i3 から、新しいノードの id は n12・n13');
-    expect(organizePrompt(s, true)).toContain('{"islands":[');
+    expect(askText(s, true)).toContain('{"islands":[');
+  });
+
+  it('指示文（system）は行・前回の形・次の id が変わっても同じ文のまま（キャッシュから読まれるように）', () => {
+    const a = sampleState();
+    const b = { ...withLine('牛乳も切れてる'), struct: moveTo(a, 'zL9', { type: 'new' }) };
+    const pa = organizePrompt(a, false);
+    const pb = organizePrompt(b, false);
+    expect(pb.system).toBe(pa.system);
+    expect(pa.prompt).toContain('i3 から');
+    expect(pb.prompt).toContain('i4 から');
+    expect(pa.system).not.toContain('L1:');
+    expect(pa.prompt).toContain('L1: WebView2');
   });
 
   it('行を既存の項目・未分類へ置き、新しい話題と項目を作る', () => {

@@ -8,8 +8,15 @@ import type { Edge, GNode, Island, State, Struct } from './types';
  */
 export const organizeMode = (s: State, rethink: boolean): 'ops' | 'full' => (s.struct && !rethink ? 'ops' : 'full');
 
+/** Claude への頼み。system は毎回ほぼ同じ指示文（ホストが system prompt に分けて渡し、キャッシュから読まれる）、
+ *  prompt は毎回変わる部分（次の id・前回の形・行）。分けないと、末尾の行が毎回違うせいでキャッシュが一度も効かない。 */
+export interface ClaudeAsk {
+  system: string;
+  prompt: string;
+}
+
 /** 整理の頼み方。前回の形を渡して「最小限だけ変える」よう頼むのが、形を暴れさせない要。 */
-export function organizePrompt(s: State, rethink: boolean): string {
+export function organizePrompt(s: State, rethink: boolean): ClaudeAsk {
   const ops = organizeMode(s, rethink) === 'ops';
   const prev = s.struct ? JSON.stringify(compactStruct(s.struct)) : 'なし';
   const force = {
@@ -18,7 +25,7 @@ export function organizePrompt(s: State, rethink: boolean): string {
     flow: 'すべての島を flow に固定',
   }[s.force];
   const rules = s.rules.length ? s.rules.map((r) => '- ' + r.text).join('\n') : 'なし';
-  return `あなたは思考整理の係です。人が思いつくまま1行ずつ打ったメモを、その場で形に整えます。人は何も考えずに打つので、話題は途中で移っていきます。
+  const system = `あなたは思考整理の係です。人が思いつくまま1行ずつ打ったメモを、その場で形に整えます。人は何も考えずに打つので、話題は途中で移っていきます。
 
 人の指摘（いちばん優先する。前回の形や下の規則より優先し、守るためなら組み替えてよい）:
 ${rules}
@@ -41,12 +48,14 @@ ${rules}
 - pinned が true のノードは、人が手で置いた場所。その島と親を変えず${ops ? '、中の行も動かさない' : '、pinned: true のまま返す'}。
 - flow のとき edges に矢印（from から to へ、同じ島の中だけ）を入れる。label は短い動詞か空文字。上位の箱（parent が null）が流れの1段で、その中の項目は parent でぶら下げる。tree のとき edges は空。
 
-${ops ? opsSpec(s.struct!) : FULL_SPEC}
-
-${rethink ? '今回は「全体の見直し」を頼まれています。前回の形は参考にとどめ、置き場所が間違っている行は正しい島へ移し、島の分け方や題も直してよい。続いている部分の id はできるだけそのまま使う。\n' : ''}形の指定: ${force}
+${ops ? OPS_SPEC : FULL_SPEC}`;
+  const st = s.struct;
+  const ids = ops && st ? `新しい島の id は ${nextId(st, 'i')} から、新しいノードの id は ${nextId(st, 'n')}・n${Number(nextId(st, 'n').slice(1)) + 1}… と順に使う。\n` : '';
+  const prompt = `${ids}${rethink ? '今回は「全体の見直し」を頼まれています。前回の形は参考にとどめ、置き場所が間違っている行は正しい島へ移し、島の分け方や題も直してよい。続いている部分の id はできるだけそのまま使う。\n' : ''}形の指定: ${force}
 前回の形: ${prev}
 行:
 ${s.lines.map((l) => `${l.id}: ${l.text}`).join('\n')}`;
+  return { system, prompt };
 }
 
 const FULL_SPEC = `全体:
@@ -56,13 +65,10 @@ const FULL_SPEC = `全体:
 出力は次の形の JSON だけ（parent・q・pinned・edges は要るときだけ書く）:
 {"islands":[{"id":"i1","title":"…","shape":"tree か flow","nodes":[{"id":"n1","label":"…","lines":["L1"]},{"id":"n2","label":"…","parent":"n1","lines":["L2"],"q":true}],"edges":[{"from":"n1","to":"n2","label":""}]}],"loose":["L9"]}`;
 
-/** 差分で返してもらうときの返事の形。新しい id はこちらで決めて渡す（任せると既存の id と重ねることがある）。 */
-function opsSpec(st: Struct): string {
-  const i = nextId(st, 'i');
-  const n = nextId(st, 'n');
-  const n2 = 'n' + (Number(n.slice(1)) + 1);
-  return `出力は、前回の形を変える操作だけを並べた JSON だけ。書かなかった部分は前回のまま残る（消えた行はこちらで外す）:
-{"ops":[{"put":"L12","to":"n3"},{"island":"${i}","title":"…","shape":"tree"},{"node":"${n}","in":"${i}","label":"…","lines":["L9","L13"]}]}
+/** 差分で返してもらうときの返事の形。新しい id はこちらで決めて本文で渡す（任せると既存の id と重ねることがある）。
+ *  ここは毎回同じ文にする（system prompt としてキャッシュから読まれるように）。 */
+const OPS_SPEC = `出力は、前回の形を変える操作だけを並べた JSON だけ。書かなかった部分は前回のまま残る（消えた行はこちらで外す）:
+{"ops":[{"put":"L12","to":"n3"},{"island":"i3","title":"…","shape":"tree"},{"node":"n14","in":"i3","label":"…","lines":["L9","L13"]}]}
 操作は次のとおり（キーは要るものだけ書く）:
 - {"put":"L…","to":"n…"} 行を既存のノードへ入れる（前の場所からは外れる）。{"put":"L…","to":"loose"} は未分類へ。
 - {"node":"n…","in":"i…","parent":"n…","label":"…","lines":["L…"],"q":true} 新しいノード。lines の行はここへ移る。
@@ -70,9 +76,8 @@ function opsSpec(st: Struct): string {
 - {"of":"n… か i…","label":"…","parent":"n…","title":"…","shape":"…"} 既存のノードや島を直す（直すキーだけ）。
 - {"merge":"i…","into":"i…"} 島の中身をまるごと別の島へ移す。
 - {"edge":["n…","n…"],"label":"…"} 矢印を足す（flow のとき）。
-新しい島の id は ${i} から、新しいノードの id は ${n}・${n2}… と順に使う。
+新しい島とノードの id は、本文で指定したものを順に使う。
 新しい行はどれかの操作で必ず置く。変えることが無ければ {"ops":[]}。`;
-}
 
 /** 差分の返事を前回の形に当てた結果。applied は当てた操作、skipped は捨てた操作（知らない id など）の数。 */
 export interface OpsResult {

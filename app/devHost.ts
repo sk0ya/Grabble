@@ -27,13 +27,13 @@ export interface ClaudeResult {
   error?: string;
 }
 
-export function runClaude(prompt: string, tier: string): Promise<ClaudeResult> {
+export function runClaude(prompt: string, tier: string, system?: string): Promise<ClaudeResult> {
   mkdirSync(WORK_DIR, { recursive: true });
   const model = MODEL_FOR[tier] ?? MODEL_FOR.fast;
   const args = [
     '-p', '--output-format', 'json', '--model', model,
     '--tools=', '--strict-mcp-config', '--no-session-persistence',
-    '--setting-sources', 'project', '--system-prompt', SYSTEM_PROMPT,
+    '--setting-sources', 'project', '--system-prompt', system ? `${SYSTEM_PROMPT}\n\n${system}` : SYSTEM_PROMPT,
     // 打つたびの整理は考える量を抑える（出力トークンの半分以上が thinking だった。結果は同じ）
     ...(tier === 'smart' ? [] : ['--effort', 'low']),
   ];
@@ -84,10 +84,10 @@ export function devHost(): Plugin {
             const msg = JSON.parse(Buffer.concat(chunks).toString('utf8'));
             switch (msg.op) {
               case 'hello':
-                result = { app: 'grabble-dev', version: 1, ops: ['claude', 'stateLoad', 'stateSave'] };
+                result = { app: 'grabble-dev', version: 1, ops: ['claude', 'claudeSystem', 'stateLoad', 'stateSave'] };
                 break;
               case 'claude':
-                result = await runClaude(String(msg.prompt ?? ''), String(msg.tier ?? 'fast'));
+                result = await runClaude(String(msg.prompt ?? ''), String(msg.tier ?? 'fast'), msg.system ? String(msg.system) : undefined);
                 break;
               case 'stateLoad':
                 result = existsSync(STATE_FILE) ? readFileSync(STATE_FILE, 'utf8') : null;

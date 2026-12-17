@@ -13,10 +13,16 @@ export interface ClaudeReply {
 
 export const canAskClaude = () => hasOp('claude');
 
-/** Claude に頼む。ホストが答えないか、エラーなら例外。 */
-export async function askClaude(prompt: string, tier: Tier): Promise<ClaudeReply> {
+/**
+ * Claude に頼む。ホストが答えないか、エラーなら例外。system（毎回ほぼ同じ指示文）は、ホストが受け取れると
+ * 名乗ったとき（ops の claudeSystem）だけ分けて送る。名乗らないホストは system を知らずに捨てるので、1通にまとめる。
+ */
+export async function askClaude(ask: string | { system?: string; prompt: string }, tier: Tier): Promise<ClaudeReply> {
+  const { system, prompt } = typeof ask === 'string' ? { system: undefined, prompt: ask } : ask;
+  const split = !!system && hasOp('claudeSystem');
   const r = await call<{ text?: string; error?: string; usage?: ClaudeReply['usage']; model?: string }>('claude', {
-    prompt,
+    ...(split ? { system } : {}),
+    prompt: system && !split ? `${system}\n\n${prompt}` : prompt,
     tier,
   });
   if (!r) throw new Error('Claude を呼べるホストがありません');
