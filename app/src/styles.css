@@ -149,16 +149,11 @@ body.dragging, body.dragging * { cursor: grabbing !important; }
 /* 項目を運ぶおばけ（ドラッグ中の写し .ghost とは別物） */
 .obake { position: fixed; left: 0; top: 0; margin: -32px 0 0 -18px; pointer-events: none; z-index: 30; }
 .obake svg { display: block; overflow: visible; transform-origin: 50% 80%; animation: float 2.8s ease-in-out infinite; }
-.obake .b { fill: #fff; stroke: #6f6890; stroke-width: 2.2; stroke-linejoin: round; }
+.obake .b { fill: #fff; stroke: #a9a4bf; stroke-width: 1.6; stroke-linejoin: round; }
 .obake .eyes { fill: #3a3550; transform-box: fill-box; transform-origin: 50% 50%; animation: blink 4.2s linear infinite; }
-.obake .cheek { fill: #ffb3b8; }
-.obake .mouth { fill: none; stroke: #6f6890; stroke-width: 1.8; stroke-linecap: round; }
-/* 手：ふだんは横でぱたぱた、持つときは足もとへ下ろして項目の上の縁をつかむ */
-.obake .arm { transform-box: fill-box; transform-origin: 50% 50%; transition: transform 0.18s ease-out; }
-.obake .l { transform: rotate(-30deg); }
-.obake .r { transform: rotate(30deg); }
-.obake.grab .l { transform: translate(7px, 13px) rotate(-80deg); }
-.obake.grab .r { transform: translate(-7px, 13px) rotate(80deg); }
+/* 持っている間は、下の項目を見る */
+.obake .look { transition: transform 0.18s ease-out; }
+.obake.grab .look { transform: translateY(7px); }
 .obake.grab svg { animation: squish 0.28s ease-out 1; }
 @keyframes float { 0%, 100% { transform: rotate(-4deg) translateY(0); } 50% { transform: rotate(4deg) translateY(-4px); } }
 @keyframes blink { 0%, 94%, 100% { transform: scaleY(1); } 97% { transform: scaleY(0.1); } }

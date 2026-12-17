@@ -15,6 +15,16 @@ import { drawArrows, play, rects, reduced, startWander, stopMotion } from './mot
 /** 入力が止まってから整理するまでの間。 */
 const IDLE_MS = 1800;
 
+/** おばけを出すか。メモではなく見た目の好みなので、ワークスペースごとのメモとは別に覚える。 */
+const OBAKE_KEY = 'grabble.obake';
+const loadObake = () => {
+  try {
+    return localStorage.getItem(OBAKE_KEY) !== 'off';
+  } catch {
+    return true;
+  }
+};
+
 type Status = { text: string; kind?: 'busy' | 'err' };
 
 const stamp = (s: State) => s.lines.map((l) => l.id).join(',') + '|' + s.rules.map((r) => r.id).join(',');
@@ -38,6 +48,7 @@ export default function App() {
   const [meta, setMeta] = useState<string | null>(null);
   const [copyText, setCopyText] = useState<string | null>(null);
   const [undo, setUndo] = useState<State | null>(null);
+  const [showObake, setShowObake] = useState(loadObake);
   /** 狭い幅で、入力した行の一覧を開いているか（広い幅では常に出す）。 */
   const [sideOpen, setSideOpen] = useState(false);
 
@@ -127,12 +138,12 @@ export default function App() {
 
   // おばけはふだんも画面の中にいて、うろついている
   const ready = !!s;
-  useEffect(() => (ready && obake.current ? startWander(obake.current) : undefined), [ready]);
+  useEffect(() => (ready && obake.current ? startWander(obake.current) : undefined), [ready, showObake]);
 
   // 整理の結果が描かれたら、前の位置から動かす
   useLayoutEffect(() => {
     const a = anim.current;
-    if (!a || !s || !mapWrap.current || !obake.current) return;
+    if (!a || !s || !mapWrap.current) return;
     anim.current = null;
     void play({
       root: mapWrap.current,
@@ -211,6 +222,16 @@ export default function App() {
       }));
     } else update((x) => ({ ...x, force: f }));
     void organize(false);
+  };
+
+  const toggleObake = () => {
+    const on = !showObake;
+    setShowObake(on);
+    try {
+      localStorage.setItem(OBAKE_KEY, on ? 'on' : 'off');
+    } catch {
+      /* 覚えられなくても、この画面では切り替わる */
+    }
   };
 
   const reflect = async () => {
@@ -302,6 +323,7 @@ export default function App() {
             <button onClick={() => void organize(true)}>全体を整理し直す</button>
             <button onClick={() => void reflect()}>考え方を振り返る</button>
             <button onClick={() => void copy()}>Markdown をコピー</button>
+            <button onClick={toggleObake}>{showObake ? 'おばけを隠す' : 'おばけを出す'}</button>
             <span className={`status ${status.kind ?? ''}`} role="status">
               {status.text}
             </span>
@@ -491,7 +513,7 @@ export default function App() {
           </button>
         </div>
       )}
-      <Obake ref={obake} />
+      {showObake && <Obake ref={obake} />}
     </>
   );
 }

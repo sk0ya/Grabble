@@ -118,7 +118,8 @@ export interface PlayArgs {
   root: HTMLElement;
   /** 自動スクロールする地図。 */
   scroller: HTMLElement;
-  obake: HTMLElement;
+  /** おばけ。隠しているときは null で、項目はおばけを待たずにまとめて寄せる。 */
+  obake: HTMLElement | null;
   /** 描く前の位置（rects）。新しく来た項目は、その行が地図の「未分類」か「まだ整理されていない行」にあった場所から運ぶ。 */
   before: Map<string, DOMRect>;
   /** 前の整理での置き場所（query.locations）。 */
@@ -255,6 +256,15 @@ export async function play({ root, scroller, obake, before, prevLoc, nowLoc }: P
     m.el.style.transform = m.el.style.opacity = m.el.style.zIndex = '';
     return a.finished.catch(() => {});
   };
+  if (!obake) {
+    working = false; // 運んでいる途中で隠された前の動きの分
+    const r = carry[0].el.getBoundingClientRect();
+    await scrollBy(scroller, need(scroller, r.top - carry[0].dy, r.bottom - carry[0].dy), carry);
+    if (token !== playing) return;
+    await Promise.all(carry.map((m) => drop(m, 500)));
+    drawArrows(root);
+    return;
+  }
   working = true;
   obake.hidden = false;
   obake.classList.remove('grab');
