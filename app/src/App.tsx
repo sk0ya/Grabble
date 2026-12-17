@@ -132,12 +132,11 @@ export default function App() {
   // 整理の結果が描かれたら、前の位置から動かす
   useLayoutEffect(() => {
     const a = anim.current;
-    if (!a || !s || !mapWrap.current || !linesEl.current || !hand.current) return;
+    if (!a || !s || !mapWrap.current || !hand.current) return;
     anim.current = null;
     void play({
       root: mapWrap.current,
       scroller: mapWrap.current,
-      lines: linesEl.current,
       hand: hand.current,
       before: a.before,
       prevLoc: a.prevLoc,
@@ -270,7 +269,7 @@ export default function App() {
   const steps = s.struct ? trail(s) : [];
   const done = placed(s.struct);
   const loose = new Set(s.struct?.loose ?? []);
-  const waiting = s.struct ? s.lines.filter((l) => !done.has(l.id)) : [];
+  const waiting = s.lines.filter((l) => !done.has(l.id));
   const u = s.usage;
 
   return (
@@ -365,7 +364,9 @@ export default function App() {
                 <h2>まだ整理されていない行</h2>
                 <div>
                   {waiting.map((l) => (
-                    <span key={l.id}>{l.text}</span>
+                    <span key={l.id} data-w={l.id}>
+                      {l.text}
+                    </span>
                   ))}
                 </div>
               </div>

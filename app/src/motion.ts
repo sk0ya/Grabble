@@ -15,10 +15,11 @@ const HAND_LIMIT = 6;
 export const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** 動かす対象の要素は data-n（項目の id、未分類の行は 'z' + 行の id）を持つ。 */
+/** 動かす対象の要素は data-n（項目の id、未分類の行は 'z' + 行の id）を、まだ整理されていない行は data-w（行の id）を持つ。 */
 export function rects(root: HTMLElement): Map<string, DOMRect> {
   const m = new Map<string, DOMRect>();
   for (const el of root.querySelectorAll<HTMLElement>('[data-n]')) m.set(el.dataset.n!, el.getBoundingClientRect());
+  for (const el of root.querySelectorAll<HTMLElement>('[data-w]')) m.set('w' + el.dataset.w, el.getBoundingClientRect());
   return m;
 }
 
@@ -117,9 +118,8 @@ export interface PlayArgs {
   root: HTMLElement;
   /** 自動スクロールする地図。 */
   scroller: HTMLElement;
-  /** 打った行の一覧。新しく来た項目はここから運ぶ。 */
-  lines: HTMLElement;
   hand: HTMLElement;
+  /** 描く前の位置（rects）。新しく来た項目は、地図の「まだ整理されていない行」にあった場所から運ぶ。 */
   before: Map<string, DOMRect>;
   /** 前の整理での置き場所（query.locations）。 */
   prevLoc: Map<string, string>;
@@ -189,7 +189,7 @@ export function startWander(hand: HTMLElement): () => void {
   };
 }
 
-export async function play({ root, scroller, lines, hand, before, prevLoc, nowLoc }: PlayArgs): Promise<void> {
+export async function play({ root, scroller, hand, before, prevLoc, nowLoc }: PlayArgs): Promise<void> {
   if (reduced() || !Element.prototype.animate) {
     const el = root.querySelector<HTMLElement>('.new');
     if (el) {
@@ -210,9 +210,12 @@ export async function play({ root, scroller, lines, hand, before, prevLoc, nowLo
     let isNew = false;
     if (old) from = old;
     else if (!known && el.dataset.src) {
-      const src = lines.querySelector(`[data-l="${CSS.escape(el.dataset.src)}"] span`);
+      const src = before.get('w' + el.dataset.src);
       if (src) {
-        from = src.getBoundingClientRect();
+        // スクロールで隠れていた行は、地図の見えている端から運ぶ
+        const c = scroller.getBoundingClientRect();
+        const top = Math.max(c.top, Math.min(c.bottom - src.height, src.top));
+        from = new DOMRect(src.left, top, src.width, src.height);
         isNew = true;
       }
     }
