@@ -60,17 +60,26 @@ button {
 button:hover { border-color: var(--ink); }
 button:focus-visible, [role='button']:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
 button.x { min-height: 24px; min-width: 24px; padding: 0; border: 0; color: var(--mute); background: none; font-size: 17px; }
-button.main { background: var(--ink); color: var(--panel); border-color: var(--ink); }
 .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .row.between { justify-content: space-between; }
-.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-.seg button { border: 0; border-radius: 0; min-height: 28px; }
-.seg button[aria-pressed='true'] { background: var(--acc); color: #fff; }
+/* 上の1行：今すぐ整理・状態・その他のメニュー */
+.toolbar { flex-wrap: nowrap; }
+.toolbar > button { flex: none; }
+.toolbar .status { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.more { padding: 0 10px; font-size: 16px; border-color: transparent; }
+.menu { position: fixed; inset: auto; margin: 0; padding: 4px; min-width: 190px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); }
+.menu button { display: block; width: 100%; text-align: left; border: 0; border-radius: 5px; padding: 3px 10px 3px 26px; position: relative; }
+.menu button:hover, .menu button:focus-visible { background: var(--accsoft); outline: none; }
+.menu button[aria-pressed='true']::before { content: '✓'; position: absolute; left: 9px; color: var(--acc); }
+.menu .lab { display: block; padding: 2px 10px; font-size: 12px; color: var(--mute); }
+.menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
 .status { font-size: 13px; color: var(--mute); }
 .status.busy { color: var(--acc); }
 .status.err { color: var(--q); }
 
-.trail { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 2px; font-size: 13px; }
+/* 話題の移り変わり：整理結果の下に1行。長くなったら横に流す（バーは出さず、ホイールで動く） */
+.trail { display: flex; align-items: center; gap: 2px; font-size: 13px; overflow-x: auto; white-space: nowrap; scrollbar-width: none; border-top: 1px solid var(--line); padding-top: 6px; }
+.trail > * { flex: none; }
 .trail .lab { color: var(--mute); margin-right: 6px; }
 .trail button { min-height: 24px; padding: 0 8px; border-radius: 14px; background: var(--bg); border-color: transparent; }
 .trail button.lz { border: 1px dashed var(--mute); background: none; color: var(--mute); }
@@ -188,9 +197,6 @@ main.folded > .side { padding-block: 5px; }
   .lines { min-height: 40px; }
   .mapwrap { min-height: 60px; }
   footer { padding: 4px 6px 6px; }
-  /* ボタンと話題の移り変わりは折り返さず1行に（横にスクロール）。整理結果に高さを回す */
-  .toolbar, .trail { flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; scrollbar-width: thin; }
-  .toolbar > *, .trail > * { flex: none; }
   .hint .long { display: none; }
   .hint .short { display: inline; }
 }

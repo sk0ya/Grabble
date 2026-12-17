@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { host } from './bridge';
 import { MapView } from './components/MapView';
+import { Menu } from './components/Menu';
 import { Obake } from './components/Obake';
 import { attachDrag } from './drag';
 import { askClaude, canAskClaude, loadState, saveState, type ClaudeReply } from './host';
@@ -68,6 +69,7 @@ export default function App() {
   const mapWrap = useRef<HTMLDivElement>(null);
   const toolbar = useRef<HTMLDivElement>(null);
   const linesEl = useRef<HTMLUListElement>(null);
+  const trailEl = useRef<HTMLElement>(null);
   const obake = useRef<HTMLDivElement>(null);
   const newZone = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -166,6 +168,11 @@ export default function App() {
       prevLoc: a.prevLoc,
       nowLoc: locations(s.struct),
     });
+  }, [s?.struct]);
+
+  // 話題の移り変わりは1行で、いちばん新しい話題を見せる
+  useLayoutEffect(() => {
+    if (trailEl.current) trailEl.current.scrollLeft = trailEl.current.scrollWidth;
   }, [s?.struct]);
 
   useEffect(() => {
@@ -324,61 +331,38 @@ export default function App() {
       <main className={sideOpen ? undefined : 'folded'}>
         <section aria-label="整理結果">
           <div className="row toolbar" ref={toolbar}>
-            <div className="seg" role="group" aria-label="表示形式">
-              {(
-                [
-                  ['auto', '自動'],
-                  ['tree', 'ツリー'],
-                  ['flow', 'フロー図'],
-                ] as const
-              ).map(([f, label]) => (
-                <button key={f} aria-pressed={s.force === f} onClick={() => setForce(f)}>
-                  {label}
-                </button>
-              ))}
-            </div>
-            <button className="main" onClick={() => void organize(false)}>
-              今すぐ整理
-            </button>
-            <button onClick={() => void organize(true)}>全体を整理し直す</button>
-            <button onClick={() => void reflect()}>考え方を振り返る</button>
-            <button onClick={() => void copy()}>Markdown をコピー</button>
-            <button onClick={toggleObake}>{showObake ? 'おばけを隠す' : 'おばけを出す'}</button>
+            <button onClick={() => void organize(false)}>今すぐ整理</button>
             <span className={`status ${status.kind ?? ''}`} role="status">
               {status.text}
             </span>
+            <Menu label="その他の操作">
+              <div role="group" aria-label="表示形式">
+                <span className="lab">表示形式</span>
+                {(
+                  [
+                    ['auto', '自動'],
+                    ['tree', 'ツリー'],
+                    ['flow', 'フロー図'],
+                  ] as const
+                ).map(([f, label]) => (
+                  <button key={f} aria-pressed={s.force === f} onClick={() => setForce(f)}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <hr />
+              <button onClick={() => void organize(true)}>全体を整理し直す</button>
+              <button onClick={() => void reflect()}>考え方を振り返る</button>
+              <button onClick={() => void copy()}>Markdown をコピー</button>
+              <hr />
+              <button onClick={toggleObake}>{showObake ? 'おばけを隠す' : 'おばけを出す'}</button>
+            </Menu>
           </div>
           {copyText !== null && (
             <div className="copybox">
               <p className="hint">自動でコピーできませんでした。下の文字を選択してコピーしてください。</p>
               <textarea readOnly value={copyText} aria-label="Markdown" onFocus={(e) => e.target.select()} />
             </div>
-          )}
-          {steps.length > 0 && (
-            <nav className="trail" aria-label="話題の移り変わり">
-              <span className="lab">話題の移り変わり</span>
-              {steps.map((st, k) => (
-                <span key={k} className="step">
-                  {k > 0 && (
-                    <span className="to" aria-hidden="true">
-                      →
-                    </span>
-                  )}
-                  <button
-                    className={`${st.home === '~' ? 'lz' : ''}${k === steps.length - 1 ? ' now' : ''}`}
-                    title={`${st.count}行`}
-                    onClick={() =>
-                      document
-                        .getElementById(st.home === '~' ? 'loose' : 'isl-' + st.home)
-                        ?.scrollIntoView({ block: 'start', behavior: reduced() ? 'auto' : 'smooth' })
-                    }
-                  >
-                    {st.label.length > 24 ? st.label.slice(0, 23) + '…' : st.label}
-                    {st.count > 1 && st.home !== '~' ? ` ×${st.count}` : ''}
-                  </button>
-                </span>
-              ))}
-            </nav>
           )}
           {meta !== null && (
             <div className="meta">
@@ -414,6 +398,32 @@ export default function App() {
               </div>
             )}
           </div>
+          {steps.length > 0 && (
+            <nav className="trail" ref={trailEl} aria-label="話題の移り変わり" title="話題の移り変わり" onWheel={(e) => (e.currentTarget.scrollLeft += e.deltaY)}>
+              <span className="lab">話題の移り変わり</span>
+              {steps.map((st, k) => (
+                <span key={k} className="step">
+                  {k > 0 && (
+                    <span className="to" aria-hidden="true">
+                      →
+                    </span>
+                  )}
+                  <button
+                    className={`${st.home === '~' ? 'lz' : ''}${k === steps.length - 1 ? ' now' : ''}`}
+                    title={`${st.count}行`}
+                    onClick={() =>
+                      document
+                        .getElementById(st.home === '~' ? 'loose' : 'isl-' + st.home)
+                        ?.scrollIntoView({ block: 'start', behavior: reduced() ? 'auto' : 'smooth' })
+                    }
+                  >
+                    {st.label.length > 24 ? st.label.slice(0, 23) + '…' : st.label}
+                    {st.count > 1 && st.home !== '~' ? ` ×${st.count}` : ''}
+                  </button>
+                </span>
+              ))}
+            </nav>
+          )}
           <div className="newzone" ref={newZone} hidden>
             ここにドロップすると新しい話題になります
           </div>
