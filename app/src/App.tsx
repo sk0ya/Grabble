@@ -332,7 +332,20 @@ export default function App() {
         <section aria-label="整理結果">
           <div className="row toolbar" ref={toolbar}>
             <button onClick={() => void organize(false)}>今すぐ整理</button>
-            <span className={`status ${status.kind ?? ''}`} role="status">
+            <button className="ic" title="Markdown をコピー" aria-label="Markdown をコピー" disabled={!s.lines.length} onClick={() => void copy()}>
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
+                <path d="M10.5 5.5V4A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5" />
+              </svg>
+              <span>コピー</span>
+            </button>
+            <button className="ic" title="すべて消去" aria-label="すべて消去" disabled={!s.lines.length && !s.rules.length} onClick={clearAll}>
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M2.5 4.5h11M6 4.5v-2h4v2M4 4.5l.6 9h6.8l.6-9M6.8 7v4M9.2 7v4" />
+              </svg>
+              <span>すべて消去</span>
+            </button>
+            <span className={`status ${status.kind ?? ''}`} role="status" title={status.text}>
               {status.text}
             </span>
             <Menu label="その他の操作">
@@ -353,7 +366,6 @@ export default function App() {
               <hr />
               <button onClick={() => void organize(true)}>全体を整理し直す</button>
               <button onClick={() => void reflect()}>考え方を振り返る</button>
-              <button onClick={() => void copy()}>Markdown をコピー</button>
               <hr />
               <button onClick={toggleObake}>{showObake ? 'おばけを隠す' : 'おばけを出す'}</button>
             </Menu>
@@ -501,9 +513,6 @@ export default function App() {
                 </button>
               </div>
             ))}
-          </div>
-          <div className="row clear">
-            <button onClick={clearAll}>すべて消去</button>
           </div>
         </section>
       </main>

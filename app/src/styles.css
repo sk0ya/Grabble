@@ -62,10 +62,19 @@ button:focus-visible, [role='button']:focus-visible { outline: 2px solid var(--a
 button.x { min-height: 24px; min-width: 24px; padding: 0; border: 0; color: var(--mute); background: none; font-size: 17px; }
 .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .row.between { justify-content: space-between; }
-/* 上の1行：今すぐ整理・状態・その他のメニュー */
+/* 上の1行：今すぐ整理・コピー・すべて消去・状態・その他のメニュー */
 .toolbar { flex-wrap: nowrap; }
 .toolbar > button { flex: none; }
-.toolbar .status { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.toolbar .status { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toolbar .status.err { white-space: normal; overflow-wrap: anywhere; }
+.ic { display: inline-flex; align-items: center; gap: 5px; }
+.ic svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
+button:disabled { opacity: 0.45; cursor: default; border-color: var(--line); }
+/* 狭いペインでは絵だけにして、状態の文字の場所を残す（名前はマウスを載せると出る） */
+@media (max-width: 560px) {
+  .ic { padding: 3px 7px; }
+  .ic span { display: none; }
+}
 .more { padding: 0 10px; font-size: 16px; border-color: transparent; }
 .menu { position: fixed; inset: auto; margin: 0; padding: 4px; min-width: 190px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); }
 .menu button { display: block; width: 100%; text-align: left; border: 0; border-radius: 5px; padding: 3px 10px 3px 26px; position: relative; }
@@ -89,7 +98,7 @@ button.x { min-height: 24px; min-width: 24px; padding: 0; border: 0; color: var(
 .meta p { white-space: pre-wrap; margin: 4px 0 0; }
 .copybox textarea { width: 100%; height: 140px; font: 12px/1.4 Consolas, monospace; background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; }
 
-.mapwrap { flex: 1; overflow-y: auto; overflow-x: hidden; min-height: 240px; display: flex; flex-direction: column; gap: 8px; }
+.mapwrap { flex: 1; overflow-y: auto; overflow-x: hidden; min-height: 60px; display: flex; flex-direction: column; gap: 8px; }
 .map { columns: 250px; column-gap: 6px; }
 .map > .empty, .island.fl { column-span: all; }
 .island {
@@ -129,7 +138,7 @@ button.x { min-height: 24px; min-width: 24px; padding: 0; border: 0; color: var(
 .empty { color: var(--mute); padding: 24px 6px; margin: 0; }
 
 .note { background: var(--accsoft); border-radius: 8px; padding: 6px 10px; font-size: 13px; }
-.lines { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1; min-height: 120px; }
+.lines { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1; min-height: 40px; }
 .lines li { display: flex; align-items: center; gap: 4px; padding: 0 2px; border-bottom: 1px solid var(--line); font-size: 13px; line-height: 1.4; }
 .lines li span { flex: 1; overflow-wrap: anywhere; }
 .lines li.q span { color: var(--q); font-weight: 500; }
@@ -181,7 +190,7 @@ body.dragging, body.dragging * { cursor: grabbing !important; }
 /* 入力した行の見出し。押すと畳む・開く */
 .side .toggle { display: block; text-align: left; border: 0; background: none; padding: 0; min-height: 24px; color: var(--mute); font-weight: 600; }
 .side .toggle:hover { color: var(--ink); }
-.side:not(.open) .lines, .side:not(.open) .rules, .side:not(.open) .rules-h, .side:not(.open) .clear { display: none; }
+.side:not(.open) .lines, .side:not(.open) .rules, .side:not(.open) .rules-h { display: none; }
 /* 広い幅では、畳んでも場所を変えない。右端の細い帯になり、帯のどこを押しても開く */
 @media (min-width: 821px) {
   main.folded { grid-template-columns: minmax(0, 1fr) 34px; }
@@ -201,8 +210,6 @@ body.dragging, body.dragging * { cursor: grabbing !important; }
   section.side { max-height: 40vh; }
   .note { padding: 3px 8px; }
   .note button { min-height: 24px; padding: 1px 8px; }
-  .lines { min-height: 40px; }
-  .mapwrap { min-height: 60px; }
   footer { padding: 4px 6px 6px; }
   .hint .long { display: none; }
   .hint .short { display: inline; }
