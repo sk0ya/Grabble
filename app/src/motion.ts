@@ -1,7 +1,7 @@
 /**
- * 整理の動き。マスターハンド（白い小さな手袋）はふだんも画面の中を自由にうろついていて、整理が来ると
+ * 整理の動き。小さなおばけはふだんも画面の中を自由にうろついていて、整理が来ると
  * 置き場所が変わった項目だけを1つずつ掴んで持ち上げ、運んで下ろす。周りが詰まって位置がずれただけの項目と、
- * 未分類に置かれた項目は、手を使わずにすっと寄せる（未分類は整理の行き先ではない）。
+ * 未分類に置かれた項目は、おばけを使わずにすっと寄せる（未分類は整理の行き先ではない）。
  * 行き先が見えていなければ地図を自動でスクロールする。
  *
  * React の描画の外で DOM を直接動かす：描画前の位置（before）を取っておき、描画後に差分だけ動かす。
@@ -9,8 +9,8 @@
 
 const EASE = 'cubic-bezier(.4,0,.2,1)';
 const SHADOW = '0 10px 20px rgba(0,0,0,.35)';
-/** 1回の整理で手が運ぶ数。残りは最後にまとめて滑らせる（ずっと待たされないため）。 */
-const HAND_LIMIT = 6;
+/** 1回の整理でおばけが運ぶ数。残りは最後にまとめて滑らせる（ずっと待たされないため）。 */
+const CARRY_LIMIT = 6;
 
 export const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -118,7 +118,7 @@ export interface PlayArgs {
   root: HTMLElement;
   /** 自動スクロールする地図。 */
   scroller: HTMLElement;
-  hand: HTMLElement;
+  obake: HTMLElement;
   /** 描く前の位置（rects）。新しく来た項目は、その行が地図の「未分類」か「まだ整理されていない行」にあった場所から運ぶ。 */
   before: Map<string, DOMRect>;
   /** 前の整理での置き場所（query.locations）。 */
@@ -131,19 +131,19 @@ let playing = 0;
 let working = false;
 let cur: Animation | null = null;
 
-/** 手の今の位置（動いている途中でも）。 */
-function handAt(hand: HTMLElement): [number, number] {
-  const t = getComputedStyle(hand).transform;
+/** おばけの今の位置（動いている途中でも）。 */
+function obakeAt(obake: HTMLElement): [number, number] {
+  const t = getComputedStyle(obake).transform;
   if (!t || t === 'none') return [innerWidth - 40, 60];
   const m = new DOMMatrix(t);
   return [m.e, m.f];
 }
 
-function handTo(hand: HTMLElement, x: number, y: number, ms: number, easing = EASE) {
-  const [x0, y0] = handAt(hand);
+function obakeTo(obake: HTMLElement, x: number, y: number, ms: number, easing = EASE) {
+  const [x0, y0] = obakeAt(obake);
   cur?.cancel();
-  hand.style.transform = `translate(${x}px,${y}px)`;
-  const a = hand.animate([{ transform: `translate(${x0}px,${y0}px)` }, { transform: `translate(${x}px,${y}px)` }], {
+  obake.style.transform = `translate(${x}px,${y}px)`;
+  const a = obake.animate([{ transform: `translate(${x0}px,${y0}px)` }, { transform: `translate(${x}px,${y}px)` }], {
     duration: ms,
     easing,
   });
@@ -154,22 +154,22 @@ function handTo(hand: HTMLElement, x: number, y: number, ms: number, easing = EA
 const clampX = (x: number) => Math.max(30, Math.min(innerWidth - 30, x));
 const clampY = (y: number) => Math.max(40, Math.min(innerHeight - 20, y));
 
-/** ふだんの手：画面の中を自由にうろつく。整理の動きの間は止まり、終わると今の場所からまた歩き出す。 */
-export function startWander(hand: HTMLElement): () => void {
+/** ふだんのおばけ：画面の中を自由に漂う。整理の動きの間は止まり、終わると今の場所からまた漂い出す。 */
+export function startWander(obake: HTMLElement): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let alive = true;
-  hand.hidden = false;
-  const [x0, y0] = handAt(hand);
-  hand.style.transform = `translate(${clampX(x0)}px,${clampY(y0)}px)`;
+  obake.hidden = false;
+  const [x0, y0] = obakeAt(obake);
+  obake.style.transform = `translate(${clampX(x0)}px,${clampY(y0)}px)`;
   const step = () => {
     timer = setTimeout(async () => {
       if (!working && !reduced()) {
-        const [x, y] = handAt(hand);
+        const [x, y] = obakeAt(obake);
         // たいていは近くへふらっと、ときどき遠くへ
         const r = Math.random() < 0.3 ? Math.max(innerWidth, innerHeight) : 180;
         const nx = clampX(x + (Math.random() * 2 - 1) * r);
         const ny = clampY(y + (Math.random() * 2 - 1) * r);
-        await handTo(hand, nx, ny, Math.min(4500, 900 + Math.hypot(nx - x, ny - y) * 8), 'ease-in-out');
+        await obakeTo(obake, nx, ny, Math.min(4500, 900 + Math.hypot(nx - x, ny - y) * 8), 'ease-in-out');
       }
       if (alive) step();
     }, 800 + Math.random() * 2200);
@@ -177,9 +177,9 @@ export function startWander(hand: HTMLElement): () => void {
   step();
   const onResize = () => {
     if (working) return;
-    const [x, y] = handAt(hand);
+    const [x, y] = obakeAt(obake);
     cur?.cancel();
-    hand.style.transform = `translate(${clampX(x)}px,${clampY(y)}px)`;
+    obake.style.transform = `translate(${clampX(x)}px,${clampY(y)}px)`;
   };
   addEventListener('resize', onResize);
   return () => {
@@ -189,7 +189,7 @@ export function startWander(hand: HTMLElement): () => void {
   };
 }
 
-export async function play({ root, scroller, hand, before, prevLoc, nowLoc }: PlayArgs): Promise<void> {
+export async function play({ root, scroller, obake, before, prevLoc, nowLoc }: PlayArgs): Promise<void> {
   if (reduced() || !Element.prototype.animate) {
     const el = root.querySelector<HTMLElement>('.new');
     if (el) {
@@ -224,7 +224,7 @@ export async function play({ root, scroller, hand, before, prevLoc, nowLoc }: Pl
     const dx = from.left - now.left;
     const dy = from.top - now.top;
     if (Math.abs(dx) + Math.abs(dy) < 3) continue;
-    // 未分類へ置くのは整理の行き先ではないので、手で運ばない
+    // 未分類へ置くのは整理の行き先ではないので、おばけは運ばない
     const toLoose = nowLoc.get(key) === '~';
     const real = !toLoose && (isNew || (known && prevLoc.get(key) !== nowLoc.get(key)));
     moves.push({ el, dx, dy, from, isNew, real, held: true });
@@ -256,27 +256,27 @@ export async function play({ root, scroller, hand, before, prevLoc, nowLoc }: Pl
     return a.finished.catch(() => {});
   };
   working = true;
-  hand.hidden = false;
-  hand.classList.remove('grab');
-  for (const m of carry.slice(0, HAND_LIMIT)) {
+  obake.hidden = false;
+  obake.classList.remove('grab');
+  for (const m of carry.slice(0, CARRY_LIMIT)) {
     if (token !== playing) return;
     const r0 = m.el.getBoundingClientRect();
     await scrollBy(scroller, need(scroller, r0.top - m.dy, r0.bottom - m.dy), carry);
     if (token !== playing) return;
     const r = m.el.getBoundingClientRect();
     const x = r.left + Math.min(r.width / 2, 60);
-    const y = r.top + r.height / 2;
-    await handTo(hand, x, y, 520);
+    const y = r.top + 5; // 文字を隠さないよう、項目の上の縁を持つ
+    await obakeTo(obake, x, y, 520);
     if (token !== playing) return;
-    // 掴む：手を握り、項目を少し持ち上げる
-    hand.classList.add('grab');
+    // 掴む：両手で持ち、項目を少し持ち上げる
+    obake.classList.add('grab');
     await m.el
       .animate([{ transform: hold(m), boxShadow: 'none' }, { transform: hold(m) + ' scale(1.07)', boxShadow: SHADOW }], {
         duration: 180,
         easing: EASE,
       })
       .finished.catch(() => {});
-    // 運ぶ：手と同じ時間・同じ曲線で動かし、着いたら下ろす
+    // 運ぶ：おばけと同じ時間・同じ曲線で動かし、着いたら下ろす
     const dur = 1000;
     m.held = false;
     m.el.style.transform = m.el.style.opacity = '';
@@ -288,24 +288,24 @@ export async function play({ root, scroller, hand, before, prevLoc, nowLoc }: Pl
       ],
       { duration: dur * 1.25 },
     );
-    await handTo(hand, x - m.dx, y - m.dy, dur);
-    hand.classList.remove('grab');
+    await obakeTo(obake, x - m.dx, y - m.dy, dur);
+    obake.classList.remove('grab');
     await a.finished.catch(() => {});
     m.el.style.zIndex = '';
     await wait(120);
     drawArrows(root);
   }
   if (token !== playing) return;
-  const rest = carry.slice(HAND_LIMIT);
+  const rest = carry.slice(CARRY_LIMIT);
   if (rest.length) await Promise.all(rest.map((m) => drop(m, 700)));
   drawArrows(root);
-  // 手はその場に残り、またうろつき出す
+  // おばけはその場に残り、また漂い出す
   working = false;
 }
 
-/** 動きを途中でやめる（全部消したとき等）。手はその場に残り、またうろつく。 */
-export function stopMotion(hand: HTMLElement | null) {
+/** 動きを途中でやめる（全部消したとき等）。おばけはその場に残り、また漂う。 */
+export function stopMotion(obake: HTMLElement | null) {
   playing++;
   working = false;
-  hand?.classList.remove('grab');
+  obake?.classList.remove('grab');
 }

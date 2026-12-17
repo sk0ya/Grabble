@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { host } from './bridge';
-import { Hand } from './components/Hand';
 import { MapView } from './components/MapView';
+import { Obake } from './components/Obake';
 import { attachDrag } from './drag';
 import { askClaude, canAskClaude, loadState, saveState, type ClaudeReply } from './host';
 import { toMarkdown } from './model/markdown';
@@ -44,7 +44,7 @@ export default function App() {
   const mapWrap = useRef<HTMLDivElement>(null);
   const toolbar = useRef<HTMLDivElement>(null);
   const linesEl = useRef<HTMLUListElement>(null);
-  const hand = useRef<HTMLDivElement>(null);
+  const obake = useRef<HTMLDivElement>(null);
   const newZone = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
 
@@ -125,19 +125,19 @@ export default function App() {
   const organizeRef = useRef(organize);
   organizeRef.current = organize;
 
-  // マスターハンドはふだんも画面の中にいて、うろついている
+  // おばけはふだんも画面の中にいて、うろついている
   const ready = !!s;
-  useEffect(() => (ready && hand.current ? startWander(hand.current) : undefined), [ready]);
+  useEffect(() => (ready && obake.current ? startWander(obake.current) : undefined), [ready]);
 
   // 整理の結果が描かれたら、前の位置から動かす
   useLayoutEffect(() => {
     const a = anim.current;
-    if (!a || !s || !mapWrap.current || !hand.current) return;
+    if (!a || !s || !mapWrap.current || !obake.current) return;
     anim.current = null;
     void play({
       root: mapWrap.current,
       scroller: mapWrap.current,
-      hand: hand.current,
+      obake: obake.current,
       before: a.before,
       prevLoc: a.prevLoc,
       nowLoc: locations(s.struct),
@@ -201,7 +201,7 @@ export default function App() {
   const setForce = (f: Force) => {
     const cur = sRef.current!;
     if (cur.struct && f !== 'auto' && mapWrap.current) {
-      // 形の切り替えは置き場所を変えないので、前の置き場所をそのまま渡す（手は出ない）
+      // 形の切り替えは置き場所を変えないので、前の置き場所をそのまま渡す（おばけは出ない）
       anim.current = { before: rects(mapWrap.current), prevLoc: locations(cur.struct) };
       setPrevIds(idsOf(cur.struct));
       update((x) => ({
@@ -241,7 +241,7 @@ export default function App() {
   const clearAll = () => {
     const cur = sRef.current!;
     if (!cur.lines.length && !cur.rules.length) return;
-    stopMotion(hand.current);
+    stopMotion(obake.current);
     setUndo(cur);
     clearTimeout(undoTimer.current);
     undoTimer.current = setTimeout(() => setUndo(null), 8000);
@@ -383,7 +383,7 @@ export default function App() {
               <button
                 onClick={() => {
                   const kept = hasOwn(s);
-                  stopMotion(hand.current);
+                  stopMotion(obake.current);
                   setPrevIds(idsOf(s.struct));
                   update(dropSample);
                   setStatus({ text: kept ? 'サンプルだけ消しました。自分で書いた分は残しています' : '' });
@@ -491,7 +491,7 @@ export default function App() {
           </button>
         </div>
       )}
-      <Hand ref={hand} />
+      <Obake ref={obake} />
     </>
   );
 }

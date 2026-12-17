@@ -146,26 +146,25 @@ body.dragging, body.dragging * { cursor: grabbing !important; }
 .newzone { position: fixed; z-index: 35; border: 2px dashed var(--acc); border-radius: 8px; padding: 9px; text-align: center; color: var(--acc); font-size: 13px; background: color-mix(in srgb, var(--panel) 92%, transparent); }
 .newzone.over { outline: none; background: var(--accsoft); }
 
-/* マスターハンド */
-.hand { position: fixed; left: 0; top: 0; margin: -34px 0 0 -18px; pointer-events: none; z-index: 30; }
-.hand svg { display: block; overflow: visible; transform-origin: 50% 20%; animation: bob 2.4s ease-in-out infinite; }
-.hand .g { fill: url(#gl); stroke: #8a83a8; stroke-width: 2; }
-.hand .palm { fill: #fff; }
-.hand .ln { fill: none; stroke: #c3bddb; stroke-width: 1.8; stroke-linecap: round; }
-/* 指は付け根を軸に伸び縮みさせる。1本ずつずらして、わきわきさせる */
-.hand .finger, .hand .thumb { transform-box: fill-box; transform-origin: 50% 0; transition: transform 0.16s ease-out; }
-.hand .finger { animation: wiggle 1.6s ease-in-out infinite; }
-.hand .f1 { animation-delay: 0.14s; }
-.hand .f2 { animation-delay: 0.28s; }
-.hand .f3 { animation-delay: 0.42s; }
-.hand.grab svg { animation: squish 0.28s ease-out 1; }
-.hand.grab .finger { animation: none; transform: scaleY(0.66); }
-.hand.grab .thumb { transform: rotate(8deg) scaleY(0.72); }
-@keyframes bob { 0%, 100% { transform: rotate(0) translateY(0); } 50% { transform: rotate(-5deg) translateY(-3px); } }
-@keyframes wiggle { 0%, 60%, 100% { transform: scaleY(1); } 30% { transform: scaleY(0.74); } }
+/* 項目を運ぶおばけ（ドラッグ中の写し .ghost とは別物） */
+.obake { position: fixed; left: 0; top: 0; margin: -32px 0 0 -18px; pointer-events: none; z-index: 30; }
+.obake svg { display: block; overflow: visible; transform-origin: 50% 80%; animation: float 2.8s ease-in-out infinite; }
+.obake .b { fill: #fff; stroke: #6f6890; stroke-width: 2.2; stroke-linejoin: round; }
+.obake .eyes { fill: #3a3550; transform-box: fill-box; transform-origin: 50% 50%; animation: blink 4.2s linear infinite; }
+.obake .cheek { fill: #ffb3b8; }
+.obake .mouth { fill: none; stroke: #6f6890; stroke-width: 1.8; stroke-linecap: round; }
+/* 手：ふだんは横でぱたぱた、持つときは足もとへ下ろして項目の上の縁をつかむ */
+.obake .arm { transform-box: fill-box; transform-origin: 50% 50%; transition: transform 0.18s ease-out; }
+.obake .l { transform: rotate(-30deg); }
+.obake .r { transform: rotate(30deg); }
+.obake.grab .l { transform: translate(7px, 13px) rotate(-80deg); }
+.obake.grab .r { transform: translate(-7px, 13px) rotate(80deg); }
+.obake.grab svg { animation: squish 0.28s ease-out 1; }
+@keyframes float { 0%, 100% { transform: rotate(-4deg) translateY(0); } 50% { transform: rotate(4deg) translateY(-4px); } }
+@keyframes blink { 0%, 94%, 100% { transform: scaleY(1); } 97% { transform: scaleY(0.1); } }
 @keyframes squish { 0% { transform: scale(1); } 45% { transform: scale(1.12, 0.86); } 100% { transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) {
-  .new, .hand svg, .hand .finger { animation: none; }
+  .new, .obake svg, .obake .eyes { animation: none; }
 }
 
 /* ── 幅と置き場所による違い（共通の指定より後ろに置く） ── */
