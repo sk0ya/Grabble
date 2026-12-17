@@ -3,7 +3,7 @@ import { toMarkdown } from './markdown';
 import { moveTo } from './move';
 import { applyOps, cleanStruct, compactStruct, organizeMode, organizePrompt, parseJson } from './organize';
 import { disp, locations, questions, trail } from './query';
-import { sampleState } from './sample';
+import { dropSample, hasOwn, sampleState } from './sample';
 import type { State } from './types';
 
 const askText = (s: State, rethink: boolean) => {
@@ -272,5 +272,39 @@ describe('applyOps（差分の返事）', () => {
     expect(applyOps(s.struct!, { islands: [] }, s)).toBeNull();
     expect(applyOps(s.struct!, null, s)).toBeNull();
     expect(applyOps(s.struct!, { ops: [] }, s)!.struct).toEqual(s.struct);
+  });
+});
+
+describe('サンプルを消す', () => {
+  it('自分で書いていなければ空になる', () => {
+    expect(hasOwn(sampleState())).toBe(false);
+    expect(dropSample(sampleState())).toMatchObject({ sample: false, seq: 0, lines: [], struct: null });
+  });
+
+  it('自分の行・指示・分類は残し、サンプルの行だけ抜く', () => {
+    const s = sampleState();
+    s.seq = 13;
+    s.lines.push({ id: 'L10', text: '計測する' }, { id: 'L11', text: '牛乳' }, { id: 'L12', text: 'まだ整理前' });
+    s.rules.push({ id: 'R13', text: '牛乳は買い物' });
+    // サンプルの項目 n2（見出し n1 の下）の子に、自分の行が入っている
+    s.struct!.islands[0].nodes.push({ id: 'n12', label: '計測', parent: 'n2', lines: ['L10'], q: false, pinned: true });
+    s.struct!.loose.push('L11');
+    const r = dropSample(s);
+    expect(r.lines.map((l) => l.id)).toEqual(['L10', 'L11', 'L12']);
+    expect(r.rules).toEqual(s.rules);
+    expect(r.seq).toBe(13);
+    expect(r.struct!.loose).toEqual(['L11']);
+    expect(r.struct!.islands.map((i) => i.id)).toEqual(['i1']);
+    expect(r.struct!.islands[0].nodes.map((n) => [n.id, n.parent, n.lines])).toEqual([
+      ['n1', null, []],
+      ['n12', 'n1', ['L10']],
+    ]);
+    expect(cleanStruct(r.struct, r)).not.toBeNull();
+  });
+
+  it('指示だけ書いていれば指示を残す', () => {
+    const s = sampleState();
+    s.rules.push({ id: 'R10', text: '短く' });
+    expect(dropSample(s)).toMatchObject({ lines: [], rules: [{ id: 'R10' }], struct: null });
   });
 });

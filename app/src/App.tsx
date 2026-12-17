@@ -8,7 +8,7 @@ import { toMarkdown } from './model/markdown';
 import { moveTo } from './model/move';
 import { applyOps, cleanStruct, organizeMode, organizePrompt, parseJson, reflectPrompt } from './model/organize';
 import { allNodes, disp, idsOf, locations, placed, textOf, trail } from './model/query';
-import { freshState } from './model/sample';
+import { dropSample, freshState, hasOwn } from './model/sample';
 import { isQ, isRule, type Force, type State, type Usage } from './model/types';
 import { drawArrows, play, rects, reduced, startWander, stopMotion } from './motion';
 
@@ -378,16 +378,22 @@ export default function App() {
         <section className={`side${sideOpen ? ' open' : ''}`} aria-label="入力した行">
           {s.sample && (
             <div className="note">
-              サンプルのメモです。
+              {hasOwn(s) ? 'サンプルのメモが混ざっています。' : 'サンプルのメモです。'}
               <button
                 onClick={() => {
-                  setPrevIds(new Set());
-                  update((x) => ({ ...freshState(x), seq: 0 }));
-                  setStatus({ text: '' });
+                  const kept = hasOwn(s);
+                  stopMotion(hand.current);
+                  setPrevIds(idsOf(s.struct));
+                  update(dropSample);
+                  setStatus({ text: kept ? 'サンプルだけ消しました。自分で書いた分は残しています' : '' });
+                  if (kept) {
+                    dirty.current = true;
+                    schedule();
+                  }
                   input.current?.focus();
                 }}
               >
-                サンプルを消して始める
+                {hasOwn(s) ? 'サンプルだけ消す' : 'サンプルを消して始める'}
               </button>
             </div>
           )}
