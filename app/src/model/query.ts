@@ -4,6 +4,12 @@ export const islandsOf = (st: Struct | null) => st?.islands ?? [];
 export const allNodes = (st: Struct | null) => islandsOf(st).flatMap((i) => i.nodes);
 export const textOf = (s: State, id: string) => s.lines.find((l) => l.id === id)?.text ?? '';
 
+/** 1行に収めた文。改行を含むメモ（貼り付けたコードなど）は、はじめの行と残りの行数で表す。 */
+export function brief(text: string): string {
+  const rows = text.split('\n').filter((r) => r.trim());
+  return rows.length > 1 ? `${rows[0].trim()}（ほか ${rows.length - 1} 行）` : text;
+}
+
 /** 置き場所が決まっている行（どこかの項目か未分類にある行）。 */
 export function placed(st: Struct | null): Set<string> {
   const p = new Set(st?.loose ?? []);
@@ -27,7 +33,7 @@ export function lineHome(st: Struct | null): Map<string, string> {
 export function disp(s: State, n: GNode): string {
   if (!n.lines.length) return n.label;
   return n.lines
-    .map((id) => textOf(s, id))
+    .map((id) => brief(textOf(s, id)))
     .filter(Boolean)
     .map((t) => (n.q ? t.replace(/^[?？]\s*/, '') : t))
     .join(' ／ ');
@@ -85,10 +91,10 @@ export function trail(s: State): TrailStep[] {
     const last = steps[steps.length - 1];
     if (last && last.home === h) {
       last.count++;
-      if (h === '~') last.words.push(l.text);
+      if (h === '~') last.words.push(brief(l.text));
       continue;
     }
-    steps.push({ home: h, count: 1, label: '', words: h === '~' ? [l.text] : [] });
+    steps.push({ home: h, count: 1, label: '', words: h === '~' ? [brief(l.text)] : [] });
   }
   return steps.map(({ words, ...st }) => ({
     ...st,

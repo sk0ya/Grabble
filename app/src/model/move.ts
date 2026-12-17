@@ -1,4 +1,4 @@
-import { islandOfNode } from './query';
+import { brief, islandOfNode } from './query';
 import { isQ, type GNode, type State, type Struct } from './types';
 
 /** ドラッグの落とし先。 */
@@ -46,7 +46,7 @@ export function moveTo(s: State, src: string, tg: DropTarget): Struct | null {
     const lid = src.slice(1);
     if (tg.type === 'loose') return null;
     st.loose = st.loose.filter((x) => x !== lid);
-    moved = [{ id: nextId(st, 'n'), label: textOf(lid), parent: null, lines: [lid], q: isQ(textOf(lid)) }];
+    moved = [{ id: nextId(st, 'n'), label: brief(textOf(lid)), parent: null, lines: [lid], q: isQ(textOf(lid)) }];
   } else {
     const a = islandOfNode(st, src);
     if (!a) return null;

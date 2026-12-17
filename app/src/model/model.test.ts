@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { toMarkdown } from './markdown';
 import { moveTo } from './move';
 import { applyOps, cleanStruct, compactStruct, organizeMode, organizePrompt, parseJson } from './organize';
+import { readPaste } from './paste';
+import { removeLines } from './remove';
 import { disp, locations, questions, trail } from './query';
 import { dropSample, hasOwn, sampleState } from './sample';
 import type { State } from './types';
@@ -386,5 +388,52 @@ describe('サンプルを消す', () => {
     const s = sampleState();
     s.rules.push({ id: 'R10', text: '短く' });
     expect(dropSample(s)).toMatchObject({ lines: [], rules: [{ id: 'R10' }], struct: null });
+  });
+});
+
+describe('複数行の貼り付け', () => {
+  it('1行なら読まない（末尾の改行だけのときも）', () => {
+    expect(readPaste('牛乳')).toBeNull();
+    expect(readPaste('牛乳\r\n')).toBeNull();
+  });
+
+  it('1行ずつに分け、箇条書きや見出しの印と区切り線を外す', () => {
+    const p = readPaste('# 買い物\r\n\r\n- 牛乳\n  * [ ] 卵\n・パン\n1. 洗剤\n② 電池\n---\n> 傘\n| 品 | 数 |\n|---|---|\n| 米 | 2 |')!;
+    expect(p.asOne).toBe(false);
+    expect(p.lines).toEqual(['買い物', '牛乳', '卵', 'パン', '洗剤', '電池', '傘', '品 | 数', '米 | 2']);
+  });
+
+  it('印に似た文は削らない。問いの ? と先頭の ! も残す', () => {
+    const t = ['-5度まで下がる', '*.cs を探す', '3.14 は円周率', '2026.12 の予定', '? 誰に頼むか', '!重要'];
+    expect(readPaste(t.join('\n'))!.lines).toEqual(t);
+  });
+
+  it('コードとログは1つのメモのまま。文章の中のコードブロックだけ1つにする', () => {
+    expect(readPaste('function a() {\n  return 1;\n}')!.asOne).toBe(true);
+    expect(readPaste('System.Exception: x\n   at A.B.C()\n   at D.E()')!.asOne).toBe(true);
+    expect(readPaste('2026-12-17 20:01:02 start\n2026-12-17 20:01:03 end')!.asOne).toBe(true);
+    const p = readPaste('これが落ちる\n```ts\nconst a = 1;\nb(a);\n```\n原因は b？')!;
+    expect(p.asOne).toBe(false);
+    expect(p.lines).toEqual(['これが落ちる', 'const a = 1;\nb(a);', '原因は b？']);
+  });
+
+  it('多すぎる行は初めは分けない', () => {
+    expect(readPaste(Array.from({ length: 81 }, (_, k) => `項目${k}`).join('\n'))!.asOne).toBe(true);
+  });
+
+  it('改行を含むメモは、画面では1行・Claude へも1行・Markdown では全文', () => {
+    const s: State = { ...sampleState(), lines: [{ id: 'L1', text: 'const a = 1;\nb(a);\nc();' }], struct: null };
+    expect(organizePrompt(s, false).prompt).toContain('L1: const a = 1; ⏎ b(a); ⏎ c();');
+    s.struct = cleanStruct({ islands: [] }, s);
+    expect(trail(s)[0].label).toBe('const a = 1;（ほか 2 行）');
+    expect(toMarkdown(s)).toContain('- const a = 1;（ほか 2 行）\n  ```\n  const a = 1;\n  b(a);\n  c();\n  ```\n');
+  });
+
+  it('行を消すと、整理を待たずに形からも消える', () => {
+    const s = removeLines(sampleState(), ['L7', 'L8', 'L9', 'L1']);
+    expect(s.struct!.loose).toEqual([]);
+    expect(s.struct!.islands.map((i) => i.id)).toEqual(['i1']);
+    expect(s.struct!.islands[0].nodes.some((n) => n.id === 'n2')).toBe(false);
+    expect(removeLines(sampleState(), sampleState().lines.map((l) => l.id)).struct).toBeNull();
   });
 });

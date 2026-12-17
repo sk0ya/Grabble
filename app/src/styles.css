@@ -140,7 +140,7 @@ button:disabled { opacity: 0.45; cursor: default; border-color: var(--line); }
 .note { background: var(--accsoft); border-radius: 8px; padding: 6px 10px; font-size: 13px; }
 .lines { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1; min-height: 40px; }
 .lines li { display: flex; align-items: center; gap: 4px; padding: 0 2px; border-bottom: 1px solid var(--line); font-size: 13px; line-height: 1.4; }
-.lines li span { flex: 1; overflow-wrap: anywhere; }
+.lines li span { flex: 1; overflow-wrap: anywhere; white-space: pre-wrap; max-height: 8.4em; overflow-y: auto; }
 .lines li.q span { color: var(--q); font-weight: 500; }
 .lines li.wait span::after { content: '未整理'; margin-left: 8px; font-size: 11px; color: var(--acc); border: 1px solid var(--acc); border-radius: 4px; padding: 0 5px; }
 .lines li.lz span::after { content: '未分類'; margin-left: 8px; font-size: 11px; color: var(--mute); border: 1px dashed var(--mute); border-radius: 4px; padding: 0 5px; }
@@ -148,12 +148,13 @@ button:disabled { opacity: 0.45; cursor: default; border-color: var(--line); }
 .rules div { display: flex; align-items: center; gap: 6px; color: var(--rule); font-size: 13px; border: 1px solid var(--rule); border-radius: 7px; padding: 1px 2px 1px 8px; }
 .rules div span { flex: 1; overflow-wrap: anywhere; }
 
-footer { background: var(--bg); padding: 4px 12px 8px; display: flex; flex-direction: column; gap: 3px; }
+footer { position: relative; background: var(--bg); padding: 4px 12px 8px; display: flex; flex-direction: column; gap: 3px; }
 footer input { width: 100%; font: inherit; font-size: 15px; padding: 8px 14px; border: 2px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); }
 footer input:focus { outline: none; border-color: var(--acc); }
 .hostname { opacity: 0.7; }
-.toast { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); background: var(--ink); color: var(--panel); padding: 6px 8px 6px 14px; border-radius: 8px; display: flex; gap: 10px; align-items: center; z-index: 5; }
-.toast button { background: none; color: var(--panel); border-color: var(--panel); }
+/* やり直しの知らせ。入力欄のすぐ上に出す（かぶせない。続けて打てるように） */
+.toast { position: absolute; left: 50%; bottom: calc(100% + 4px); transform: translateX(-50%); font-size: 13px; background: var(--ink); color: var(--panel); padding: 6px 8px 6px 14px; border-radius: 8px; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 10px; align-items: center; z-index: 5; width: max-content; max-width: calc(100vw - 16px); }
+.toast button { min-height: 26px; padding: 1px 8px; background: none; color: var(--panel); border-color: var(--panel); }
 
 /* ドラッグ */
 [data-drag] { cursor: grab; user-select: none; -webkit-user-select: none; touch-action: none; }

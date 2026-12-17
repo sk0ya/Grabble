@@ -1,6 +1,7 @@
 /** 人が入力した1行。id は L1, L2, … で、消しても振り直さない。 */
 export interface Line {
   id: string;
+  /** 1つのメモとして貼り付けたものは改行を含む。画面の1行に出すときは query.brief を通す。 */
   text: string;
 }
 

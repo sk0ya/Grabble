@@ -1,5 +1,5 @@
 import { nextId } from './move';
-import { lineHome, islandsOf, placed } from './query';
+import { brief, lineHome, islandsOf, placed } from './query';
 import { isQ, type Edge, type GNode, type Island, type State, type Struct } from './types';
 
 /**
@@ -13,6 +13,13 @@ export const organizeMode = (s: State, rethink: boolean): 'ops' | 'full' => (s.s
 export interface ClaudeAsk {
   system: string;
   prompt: string;
+}
+
+/** Claude に渡す行の文。改行を含むメモは1行に直し、長いものは頭だけ渡す（置き場所を決めるにはそれで足りる）。 */
+const LONG = 600;
+function forClaude(text: string): string {
+  const t = text.replace(/\s*\n\s*/g, ' ⏎ ');
+  return t.length > LONG ? t.slice(0, LONG) + '…（続きは省略）' : t;
 }
 
 /** 整理の頼み方。前回の形を渡して「最小限だけ変える」よう頼むのが、形を暴れさせない要。 */
@@ -49,6 +56,7 @@ ${rules}
 - 形は2種類。"tree" は並ぶ・分類する・分解するもの（マインドマップのような階層）。"flow" は順番・因果・流れがあるもの（箱と矢印）。島ごとに選ぶ。形の指定があればそれに従う。
 - 前回の形があるときは、それを最小限だけ変えて新しい行を足す。既存の島とノードの id は必ずそのまま使い（題を広げるときも、新しい島を作らず今の島の題を直す）、ラベルや親を変えるのは明らかに良くなるときか、人の指摘があるときだけ。
 - 行を表すノードには、必ず lines にその行の id を書く。行のあるノードは、画面では打った文がそのまま出る（label は短い要約でよい）。まとめの見出しノード（lines が空）は label が見出しになる。足してよいが、増やしすぎない。
+- 文の中の ⏎ は、ひとまとまりで貼り付けられたメモの改行。分けずに1行として扱い、label には何のメモかを短く書く。
 - 問い（? で始まる行、または疑問・未決の内容）のノードは q を true にする。
 - pinned が true のノードは、人が手で置いた場所。その島と親を変えず${ops ? '、中の行も動かさない' : '、pinned: true のまま返す'}。
 - flow のとき edges に矢印（from から to へ、同じ島の中だけ）を入れる。label は短い動詞か空文字。上位の箱（parent が null）が流れの1段で、その中の項目は parent でぶら下げる。tree のとき edges は空。
@@ -59,7 +67,7 @@ ${ops ? OPS_SPEC : FULL_SPEC}`;
   const prompt = `${ids}${rethink ? '今回は「全体の見直し」を頼まれています。前回の形は参考にとどめ、置き場所が間違っている行は正しい島へ移し、島の分け方や題も直してよい。続いている部分の id はできるだけそのまま使う。\n' : ''}形の指定: ${force}
 前回の形: ${prev}
 行:
-${s.lines.map((l) => `${l.id}: ${l.text}`).join('\n')}`;
+${s.lines.map((l) => `${l.id}: ${forClaude(l.text)}`).join('\n')}`;
   return { system, prompt };
 }
 
@@ -166,7 +174,7 @@ export function applyOps(base: Struct, v: unknown, s: State): OpsResult | null {
         const ls = (Array.isArray(o.lines) ? o.lines : []).map(String).filter(take);
         home.nodes.push({
           id: fresh(o.node, 'n'),
-          label: String(o.label ?? '') || textOf(ls[0] ?? ''),
+          label: String(o.label ?? '') || brief(textOf(ls[0] ?? '')),
           parent: p && p.i === home ? p.n.id : null,
           lines: ls,
           q: !!o.q,
@@ -261,7 +269,7 @@ export function reflectPrompt(s: State): string {
     .map((l, k) => {
       const h = home.get(l.id);
       const where = h === '~' ? '未分類' : (h && by.get(h)?.title) || '未整理';
-      return `${k + 1}. ${l.text}（${where}）`;
+      return `${k + 1}. ${forClaude(l.text)}（${where}）`;
     })
     .join('\n');
   return `以下は、人が思いつくまま入力した行（入力順）と、それぞれが分類された話題です（未分類は、まだどの話題にも入っていない行）。返事では「島」という言葉を使わず「話題」と書いてください。この人のメタ認知を助けるために、メモの中身の答えではなく「考え方の様子」を短く返してください。
@@ -336,7 +344,7 @@ export function cleanStruct(v: unknown, s: State): Struct | null {
         }
         p = by.get(p)?.parent ?? null;
       }
-      if (!n.label) n.label = textOf(n.lines[0]) || '（無題）';
+      if (!n.label) n.label = brief(textOf(n.lines[0])) || '（無題）';
     }
     if (!nodes.length) continue;
     const edges: Edge[] = (Array.isArray(raw.edges) ? (raw.edges as Record<string, unknown>[]) : [])
@@ -374,7 +382,7 @@ function settleTitles(st: Struct, s: State): Struct {
       if (inNodes.has(l) || taken.has(l)) continue;
       taken.add(l);
       if (same(l)) titled.push(l);
-      else i.nodes.push({ id: nextId(st, 'n'), label: textOf.get(l) ?? '', parent: null, lines: [l], q: isQ(textOf.get(l) ?? '') });
+      else i.nodes.push({ id: nextId(st, 'n'), label: brief(textOf.get(l) ?? ''), parent: null, lines: [l], q: isQ(textOf.get(l) ?? '') });
     }
     const linked = new Set(i.edges.flatMap((e) => [e.from, e.to]));
     for (const n of [...i.nodes]) {

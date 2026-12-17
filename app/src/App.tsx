@@ -8,7 +8,9 @@ import { askClaude, canAskClaude, loadState, saveState, type ClaudeReply } from 
 import { toMarkdown } from './model/markdown';
 import { moveTo } from './model/move';
 import { applyOps, cleanStruct, organizeMode, organizePrompt, parseJson, reflectPrompt } from './model/organize';
-import { allNodes, disp, idsOf, locations, placed, textOf, trail } from './model/query';
+import { allNodes, brief, disp, idsOf, locations, placed, textOf, trail } from './model/query';
+import { readPaste, type Pasted } from './model/paste';
+import { removeLines } from './model/remove';
 import { dropSample, freshState, hasOwn } from './model/sample';
 import { isQ, isRule, type Force, type State, type Usage } from './model/types';
 import { drawArrows, play, rects, reduced, startWander, stopMotion } from './motion';
@@ -58,7 +60,8 @@ export default function App() {
   const [status, setStatus] = useState<Status>({ text: '' });
   const [meta, setMeta] = useState<string | null>(null);
   const [copyText, setCopyText] = useState<string | null>(null);
-  const [undo, setUndo] = useState<State | null>(null);
+  /** 少しの間だけ出す、やり直しの知らせ：全部消した（前の状態に戻せる）か、複数行を貼り付けた（入れ方を変えられる）。 */
+  const [undo, setUndo] = useState<{ cleared: State } | { pasted: Pasted; ids: string[]; asOne: boolean } | null>(null);
   const [showObake, setShowObake] = useState(() => loadPref('obake', true));
   /** 入力した行の一覧を開いているか。狭い幅と広い幅で別々に覚える（狭い幅では、初めは畳んで整理結果に高さを回す）。 */
   const [narrow, setNarrow] = useState(NARROW.matches);
@@ -286,13 +289,37 @@ export default function App() {
     }
   };
 
+  const offerUndo = (u: NonNullable<typeof undo>) => {
+    setUndo(u);
+    clearTimeout(undoTimer.current);
+    undoTimer.current = setTimeout(() => setUndo(null), 'pasted' in u ? 15000 : 8000);
+  };
+
+  /** 複数行を入れる。replace は、入れ方を変えるときに抜く前の行。 */
+  const addPasted = (pasted: Pasted, asOne: boolean, replace: string[] = []) => {
+    const texts = asOne ? [pasted.whole] : pasted.lines;
+    const ids = texts.map((_, k) => 'L' + (sRef.current!.seq + 1 + k));
+    update((x) => {
+      const y = replace.length ? removeLines(x, replace) : x;
+      return { ...y, seq: y.seq + texts.length, lines: [...y.lines, ...texts.map((text, k) => ({ id: ids[k], text }))] };
+    });
+    offerUndo({ pasted, ids, asOne });
+    setStatus({ text: '入力が止まったら整理します' });
+    dirty.current = true;
+    schedule();
+  };
+
+  const removeRows = (ids: string[]) => {
+    update((x) => removeLines(x, ids));
+    dirty.current = true;
+    schedule();
+  };
+
   const clearAll = () => {
     const cur = sRef.current!;
     if (!cur.lines.length && !cur.rules.length) return;
     stopMotion(obake.current);
-    setUndo(cur);
-    clearTimeout(undoTimer.current);
-    undoTimer.current = setTimeout(() => setUndo(null), 8000);
+    offerUndo({ cleared: cur });
     setPrevIds(new Set());
     update((x) => freshState(x));
     setStatus({ text: '' });
@@ -303,7 +330,7 @@ export default function App() {
     const el = (e.target as Element).closest<HTMLElement>('[data-pick],[data-pickline]');
     if (!el) return;
     let label = '';
-    if (el.dataset.pickline) label = textOf(s, el.dataset.pickline);
+    if (el.dataset.pickline) label = brief(textOf(s, el.dataset.pickline));
     else {
       const n = allNodes(s.struct).find((x) => x.id === el.dataset.pick);
       if (n) label = disp(s, n);
@@ -403,7 +430,7 @@ export default function App() {
                 <div>
                   {waiting.map((l) => (
                     <span key={l.id} data-w={l.id}>
-                      {l.text}
+                      {brief(l.text)}
                     </span>
                   ))}
                 </div>
@@ -483,11 +510,7 @@ export default function App() {
                 <button
                   className="x"
                   aria-label="この行を削除"
-                  onClick={() => {
-                    update((x) => ({ ...x, lines: x.lines.filter((y) => y.id !== l.id) }));
-                    dirty.current = true;
-                    schedule();
-                  }}
+                  onClick={() => removeRows([l.id])}
                 >
                   ×
                 </button>
@@ -517,12 +540,56 @@ export default function App() {
         </section>
       </main>
       <footer>
+        {undo && (
+          <div className="toast">
+            {'cleared' in undo ? (
+              <>
+                <span>すべて消去しました</span>
+                <button
+                  onClick={() => {
+                    update(() => undo.cleared);
+                    setUndo(null);
+                  }}
+                >
+                  元に戻す
+                </button>
+              </>
+            ) : (
+              <>
+                <span>{undo.asOne ? '1つのメモとして入れました' : `${undo.ids.length}行に分けて入れました`}</span>
+                <button onClick={() => addPasted(undo.pasted, !undo.asOne, undo.ids)}>
+                  {undo.asOne ? `${undo.pasted.lines.length}行に分ける` : '1つにまとめる'}
+                </button>
+                <button
+                  onClick={() => {
+                    removeRows(undo.ids);
+                    setUndo(null);
+                    input.current?.focus();
+                  }}
+                >
+                  取り消す
+                </button>
+              </>
+            )}
+          </div>
+        )}
         <input
           ref={input}
           autoFocus
           autoComplete="off"
-          placeholder="思いついたことを1行入力して Enter"
+          placeholder="思いついたことを入力して Enter（複数行の貼り付けもできます）"
           aria-label="1行を入力"
+          onPaste={(e) => {
+            // 1行の貼り付けはふつうの入力。複数行は、書きかけの文に差し込んだうえでそのまま入れる
+            const el = e.currentTarget;
+            const text = e.clipboardData.getData('text/plain');
+            if (!readPaste(text)) return;
+            e.preventDefault();
+            const pasted = readPaste(el.value.slice(0, el.selectionStart ?? 0) + text + el.value.slice(el.selectionEnd ?? 0));
+            if (!pasted) return;
+            el.value = '';
+            addPasted(pasted, pasted.asOne);
+          }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
               e.preventDefault();
@@ -545,19 +612,6 @@ export default function App() {
           {host() && <span className="hostname">　ホスト：{host()}</span>}
         </p>
       </footer>
-      {undo && (
-        <div className="toast">
-          <span>すべて消去しました</span>
-          <button
-            onClick={() => {
-              update(() => undo);
-              setUndo(null);
-            }}
-          >
-            元に戻す
-          </button>
-        </div>
-      )}
       {showObake && <Obake ref={obake} />}
     </>
   );

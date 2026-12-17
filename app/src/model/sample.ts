@@ -1,4 +1,5 @@
-import { emptyUsage, type GNode, type State, type Struct } from './types';
+import { withoutLines } from './remove';
+import { emptyUsage, type State } from './types';
 
 /** 初めて開いたときのサンプル。開いた時点で「使っている途中」が見えるように。 */
 export function sampleState(): State {
@@ -81,37 +82,5 @@ export function dropSample(s: State): State {
   if (!s.sample) return s;
   if (!hasOwn(s)) return { ...freshState(s), seq: 0 };
   const lines = s.lines.filter((l) => !sampleIds.has(l.id));
-  return { ...s, sample: false, lines, struct: lines.length && s.struct ? withoutSample(s.struct) : null };
-}
-
-function withoutSample(st: Struct): Struct {
-  const own = (ls: string[]) => ls.filter((l) => !sampleIds.has(l));
-  const loose = own(st.loose);
-  const islands = st.islands.flatMap((i) => {
-    const titled = own(i.lines ?? []);
-    const by = new Map(i.nodes.map((n) => [n.id, n]));
-    // サンプルの行だけの項目は消えるので、その下に人の行があれば1つ上へつなぎ直す
-    const gone = (n: GNode) => n.lines.length > 0 && !own(n.lines).length;
-    const up = (id: string | null): string | null => {
-      const p = id === null ? undefined : by.get(id);
-      return !p ? null : gone(p) ? up(p.parent) : p.id;
-    };
-    // 見出しだけの項目は、下に人の行が残るときだけ残す
-    const keep = new Set<string>();
-    for (const n of i.nodes)
-      if (own(n.lines).length) for (let id: string | null = n.id; id && !keep.has(id); id = up(by.get(id)!.parent)) keep.add(id);
-    if (!keep.size) {
-      loose.push(...titled);
-      return [];
-    }
-    return [
-      {
-        ...i,
-        lines: titled,
-        nodes: i.nodes.filter((n) => keep.has(n.id)).map((n) => ({ ...n, parent: up(n.parent), lines: own(n.lines) })),
-        edges: i.edges.filter((e) => keep.has(e.from) && keep.has(e.to)),
-      },
-    ];
-  });
-  return { islands, loose };
+  return { ...s, sample: false, lines, struct: lines.length && s.struct ? withoutLines(s.struct, sampleIds) : null };
 }

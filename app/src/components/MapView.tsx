@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { disp, kids, textOf } from '../model/query';
+import { brief, disp, kids, textOf } from '../model/query';
 import type { GNode, Island, State } from '../model/types';
 
 interface Props {
@@ -10,8 +10,10 @@ interface Props {
 
 const isNewOf = (prevIds: Set<string>) => (id: string) => prevIds.size > 0 && !prevIds.has(id);
 
-/** 行のある項目に Claude の短い要約を添える（マウスを載せたときだけ出る）。 */
+/** マウスを載せたときだけ出す文：改行を含むメモはその全文、ほかは Claude の短い要約。 */
 function tip(s: State, n: GNode): string | undefined {
+  const long = n.lines.map((id) => textOf(s, id)).filter((t) => t.includes('\n'));
+  if (long.length) return long.join('\n\n');
   return n.lines.length && n.label && n.label !== disp(s, n) ? n.label : undefined;
 }
 
@@ -141,7 +143,7 @@ export function MapView({ state: s, prevIds }: Props) {
               {/* 題にまとまった行。ふだんは見えず、おばけが題まで運んでくる間だけ見える */}
               {i.lines?.map((l) => (
                 <span key={l} className="tline" data-n={'t' + l} data-src={l} aria-hidden="true">
-                  {textOf(s, l)}
+                  {brief(textOf(s, l))}
                 </span>
               ))}
               <small>{i.shape === 'flow' ? 'フロー図' : 'ツリー'}</small>
@@ -156,8 +158,8 @@ export function MapView({ state: s, prevIds }: Props) {
           <h2>未分類（関連する行が増えると、話題としてまとまります）</h2>
           <div>
             {loose.map((id) => (
-              <span key={id} data-n={'z' + id} data-drag={'z' + id} data-src={id} data-pickline={id} tabIndex={0} role="button">
-                {textOf(s, id)}
+              <span key={id} data-n={'z' + id} data-drag={'z' + id} data-src={id} data-pickline={id} tabIndex={0} role="button" title={textOf(s, id).includes('\n') ? textOf(s, id) : undefined}>
+                {brief(textOf(s, id))}
               </span>
             ))}
           </div>
