@@ -119,7 +119,7 @@ export interface PlayArgs {
   /** 自動スクロールする地図。 */
   scroller: HTMLElement;
   hand: HTMLElement;
-  /** 描く前の位置（rects）。新しく来た項目は、地図の「まだ整理されていない行」にあった場所から運ぶ。 */
+  /** 描く前の位置（rects）。新しく来た項目は、その行が地図の「未分類」か「まだ整理されていない行」にあった場所から運ぶ。 */
   before: Map<string, DOMRect>;
   /** 前の整理での置き場所（query.locations）。 */
   prevLoc: Map<string, string>;
@@ -210,7 +210,8 @@ export async function play({ root, scroller, hand, before, prevLoc, nowLoc }: Pl
     let isNew = false;
     if (old) from = old;
     else if (!known && el.dataset.src) {
-      const src = before.get('w' + el.dataset.src);
+      // 未分類にあった行が話題に入るときは未分類から、まだ整理されていなかった行はその欄から掴む
+      const src = before.get('z' + el.dataset.src) ?? before.get('w' + el.dataset.src);
       if (src) {
         // スクロールで隠れていた行は、地図の見えている端から運ぶ
         const c = scroller.getBoundingClientRect();
