@@ -34,6 +34,8 @@ export function runClaude(prompt: string, tier: string): Promise<ClaudeResult> {
     '-p', '--output-format', 'json', '--model', model,
     '--tools=', '--strict-mcp-config', '--no-session-persistence',
     '--setting-sources', 'project', '--system-prompt', SYSTEM_PROMPT,
+    // 打つたびの整理は考える量を抑える（出力トークンの半分以上が thinking だった。結果は同じ）
+    ...(tier === 'smart' ? [] : ['--effort', 'low']),
   ];
   return new Promise((resolve) => {
     const child = spawn('claude', args, { cwd: WORK_DIR, windowsHide: true });

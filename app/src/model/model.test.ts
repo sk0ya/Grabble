@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { toMarkdown } from './markdown';
 import { moveTo } from './move';
-import { cleanStruct, organizePrompt, parseJson } from './organize';
+import { cleanStruct, compactStruct, organizePrompt, parseJson } from './organize';
 import { disp, locations, questions, trail } from './query';
 import { sampleState } from './sample';
 import type { State } from './types';
@@ -146,5 +146,16 @@ describe('organizePrompt', () => {
     expect(p).toContain('L9: 卵');
     expect(p).not.toContain('全体の見直し');
     expect(organizePrompt(s, true)).toContain('全体の見直し');
+  });
+
+  it('前回の形は既定値のキーを省いて渡し、省いた形を cleanStruct が元どおりに読む', () => {
+    const s = sampleState();
+    const c = JSON.stringify(compactStruct(s.struct!));
+    expect(c).not.toContain('"q":false');
+    expect(c).not.toContain('"parent":null');
+    expect(c).not.toContain('"pinned":false');
+    expect(c).not.toContain('"edges":[]');
+    expect(c.length).toBeLessThan(JSON.stringify(s.struct).length);
+    expect(cleanStruct(JSON.parse(c), s)).toEqual(cleanStruct(s.struct, s));
   });
 });

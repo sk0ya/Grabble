@@ -3,7 +3,7 @@ import type { Edge, GNode, Island, State, Struct } from './types';
 
 /** 整理の頼み方。前回の形を渡して「最小限だけ変える」よう頼むのが、形を暴れさせない要。 */
 export function organizePrompt(s: State, rethink: boolean): string {
-  const prev = s.struct ? JSON.stringify(s.struct) : 'なし';
+  const prev = s.struct ? JSON.stringify(compactStruct(s.struct)) : 'なし';
   const force = {
     auto: 'おまかせ（島ごとに中身から決める）',
     tree: 'すべての島を tree に固定',
@@ -37,13 +37,37 @@ ${rules}
 - すべての行を、どれか1つのノードの lines か loose にちょうど1回入れる。消えた行は外す。
 - 新しい島の id は "i" と数字、新しいノードの id は "n" と数字で、全体で既存と重ならないもの。
 
-出力は次の形の JSON だけ:
-{"islands":[{"id":"i1","title":"…","shape":"tree か flow","nodes":[{"id":"n1","label":"…","parent":null,"lines":["L1"],"q":false,"pinned":false}],"edges":[{"from":"n1","to":"n2","label":""}]}],"loose":["L9"]}
+出力は次の形の JSON だけ（parent・q・pinned・edges は要るときだけ書く）:
+{"islands":[{"id":"i1","title":"…","shape":"tree か flow","nodes":[{"id":"n1","label":"…","lines":["L1"]},{"id":"n2","label":"…","parent":"n1","lines":["L2"],"q":true}],"edges":[{"from":"n1","to":"n2","label":""}]}],"loose":["L9"]}
 
 ${rethink ? '今回は「全体の見直し」を頼まれています。前回の形は参考にとどめ、置き場所が間違っている行は正しい島へ移し、島の分け方や題も直してよい。続いている部分の id はできるだけそのまま使う。\n' : ''}形の指定: ${force}
 前回の形: ${prev}
 行:
 ${s.lines.map((l) => `${l.id}: ${l.text}`).join('\n')}`;
+}
+
+/**
+ * 前回の形を Claude に渡す短い形：既定の値（parent が null・lines が空・q と pinned が false・edges が空）のキーを省く。
+ * 返事も同じ省いた形で頼む（cleanStruct は省かれたキーを既定として読む）。
+ */
+export function compactStruct(st: Struct): unknown {
+  return {
+    islands: st.islands.map((i) => ({
+      id: i.id,
+      title: i.title,
+      shape: i.shape,
+      nodes: i.nodes.map((n) => ({
+        id: n.id,
+        label: n.label,
+        ...(n.parent ? { parent: n.parent } : {}),
+        ...(n.lines.length ? { lines: n.lines } : {}),
+        ...(n.q ? { q: true } : {}),
+        ...(n.pinned ? { pinned: true } : {}),
+      })),
+      ...(i.edges.length ? { edges: i.edges } : {}),
+    })),
+    ...(st.loose.length ? { loose: st.loose } : {}),
+  };
 }
 
 /** 振り返りの頼み方：中身の答えではなく「考え方の様子」を返してもらう。 */
