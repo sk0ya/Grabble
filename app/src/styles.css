@@ -146,6 +146,11 @@ body.dragging, body.dragging * { cursor: grabbing !important; }
 .newzone { position: fixed; z-index: 35; border: 2px dashed var(--acc); border-radius: 8px; padding: 9px; text-align: center; color: var(--acc); font-size: 13px; background: color-mix(in srgb, var(--panel) 92%, transparent); }
 .newzone.over { outline: none; background: var(--accsoft); }
 
+/* 題にまとまった行：題に重ねておき、運んでいる間だけ見せる */
+[data-islt] { position: relative; }
+.tline { position: absolute; left: 0; top: 0; visibility: hidden; white-space: nowrap; pointer-events: none; }
+.tline.moving { visibility: visible; }
+
 /* 項目を運ぶおばけ（ドラッグ中の写し .ghost とは別物） */
 .obake { position: fixed; left: 0; top: 0; margin: -32px 0 0 -18px; pointer-events: none; z-index: 30; }
 .obake svg { display: block; overflow: visible; transform-origin: 50% 80%; animation: float 2.8s ease-in-out infinite; }

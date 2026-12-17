@@ -47,7 +47,14 @@ describe('cleanStruct', () => {
     expect(n3.parent).toBeNull(); // 無い親
     expect(n3.lines).toEqual([]); // L1 は二重に入れない
     expect(st.islands[0].edges).toHaveLength(1);
-    expect(st.loose).toEqual(['L4']);
+    expect(st.loose).toEqual(['L4', 'L3', 'L5', 'L6', 'L7', 'L8', 'L9']); // 返事に無い行は未分類で拾う
+  });
+
+  it('行の番号を書き忘れた項目には、同じ言葉の行を持たせる', () => {
+    const s: State = { ...sampleState(), lines: [{ id: 'L1', text: 'りんご' }, { id: 'L2', text: 'みかん' }], struct: null };
+    const st = cleanStruct({ islands: [{ id: 'i1', title: '果物', nodes: [{ id: 'n1', label: 'りんご' }, { id: 'n2', label: 'みかん' }] }] }, s)!;
+    expect(st.islands[0].nodes.map((n) => n.lines)).toEqual([['L1'], ['L2']]);
+    expect(st.loose).toEqual([]);
   });
 
   it('形の指定があれば Claude の選んだ形より優先する', () => {
@@ -272,6 +279,79 @@ describe('applyOps（差分の返事）', () => {
     expect(applyOps(s.struct!, { islands: [] }, s)).toBeNull();
     expect(applyOps(s.struct!, null, s)).toBeNull();
     expect(applyOps(s.struct!, { ops: [] }, s)!.struct).toEqual(s.struct);
+  });
+});
+
+describe('題と同じ言葉の行', () => {
+  const sports = (): State => ({
+    ...sampleState(),
+    sample: false,
+    lines: [{ id: 'L1', text: 'サッカー' }, { id: 'L2', text: '野球' }, { id: 'L3', text: 'スポーツ' }],
+    struct: {
+      loose: [],
+      islands: [
+        {
+          id: 'i1', title: 'スポーツ', shape: 'tree', edges: [],
+          nodes: [
+            { id: 'n1', label: 'サッカー', parent: null, lines: ['L1'], q: false },
+            { id: 'n2', label: '野球', parent: null, lines: ['L2'], q: false },
+          ],
+        },
+      ],
+    },
+  });
+  const run = (s: State, ops: unknown[]) => cleanStruct(applyOps(s.struct!, { ops }, s)!.struct, s)!;
+  const shape = (st: ReturnType<typeof run>) => st.islands.map((i) => [i.title, i.lines, i.nodes.map((n) => [n.id, n.parent, n.lines])]);
+  const want = [['スポーツ', ['L3'], [['n1', null, ['L1']], ['n2', null, ['L2']]]]];
+
+  it('Claude が項目・題・未分類のどこに置いても、置き忘れても、題にまとまる', () => {
+    for (const ops of [
+      [{ node: 'n3', in: 'i1', label: 'スポーツ全般', lines: ['L3'] }],
+      [{ put: 'L3', to: 'i1' }],
+      [{ put: 'L3', to: 'loose' }],
+      [],
+    ]) {
+      const st = run(sports(), ops);
+      expect(shape(st)).toEqual(want);
+      expect(st.loose).toEqual([]);
+      expect(locations(st).get('tL3')).toBe('i1/');
+    }
+  });
+
+  it('題と同じ項目の下に中身があれば、中身を題の直下に上げる', () => {
+    const st = run(sports(), [
+      { node: 'n3', in: 'i1', label: 'スポーツ', lines: ['L3'] },
+      { of: 'n1', parent: 'n3' },
+      { of: 'n2', parent: 'n3' },
+    ]);
+    expect(shape(st)).toEqual(want);
+  });
+
+  it('題が変わったら行は項目に戻り、消えない', () => {
+    const s = sports();
+    s.struct = run(s, []);
+    const st = run(s, [{ of: 'i1', title: '球技' }]);
+    expect(st.islands[0].lines).toEqual([]);
+    expect(st.islands[0].nodes.map((n) => n.lines)).toEqual([['L1'], ['L2'], ['L3']]);
+  });
+
+  it('問いと、人が手で置いた項目と、それしか無い話題はそのまま', () => {
+    const q = sports();
+    q.lines[2].text = '? スポーツ';
+    expect(run(q, [{ node: 'n3', in: 'i1', lines: ['L3'], q: true }]).islands[0].lines).toEqual([]);
+    const p = sports();
+    p.struct!.islands[0].nodes.push({ id: 'n3', label: 'スポーツ', parent: null, lines: ['L3'], q: false, pinned: true });
+    expect(run(p, []).islands[0].nodes).toHaveLength(3);
+    const only = sports();
+    only.struct!.islands[0].nodes = [{ id: 'n3', label: 'スポーツ', parent: null, lines: ['L3'], q: false }];
+    expect(run(only, []).islands[0].nodes).toHaveLength(1);
+  });
+
+  it('話題の中身を全部よそへ動かすと、題だった行は未分類へ移る', () => {
+    const s = sports();
+    s.struct = run(s, []);
+    s.struct = moveTo(s, 'n1', { type: 'new' })!;
+    expect(moveTo(s, 'n2', { type: 'loose' })!.loose.sort()).toEqual(['L2', 'L3']);
   });
 });
 

@@ -57,7 +57,10 @@ export function moveTo(s: State, src: string, tg: DropTarget): Struct | null {
     moved = [root, ...a.nodes.filter((n) => ids.has(n.id) && n.id !== src)];
     a.nodes = a.nodes.filter((n) => !ids.has(n.id));
     a.edges = a.edges.filter((e) => !ids.has(e.from) && !ids.has(e.to));
-    if (!a.nodes.length) st.islands = st.islands.filter((i) => i !== a);
+    if (!a.nodes.length) {
+      st.islands = st.islands.filter((i) => i !== a);
+      st.loose.push(...(a.lines ?? [])); // 話題が無くなるので、題だった行は未分類へ
+    }
   }
   const root = moved[0];
   root.pinned = true;

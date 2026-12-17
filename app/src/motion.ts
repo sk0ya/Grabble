@@ -244,7 +244,8 @@ export async function play({ root, scroller, obake, before, prevLoc, nowLoc }: P
   for (const m of carry) {
     m.el.style.transform = hold(m);
     if (m.isNew) m.el.style.opacity = '.45';
-    m.el.style.position ||= 'relative';
+    if (getComputedStyle(m.el).position === 'static') m.el.style.position = 'relative';
+    m.el.classList.add('moving');
     m.el.style.zIndex = '3';
   }
   const drop = (m: Move, ms: number) => {
@@ -254,7 +255,7 @@ export async function play({ root, scroller, obake, before, prevLoc, nowLoc }: P
       easing: EASE,
     });
     m.el.style.transform = m.el.style.opacity = m.el.style.zIndex = '';
-    return a.finished.catch(() => {});
+    return a.finished.catch(() => {}).then(() => m.el.classList.remove('moving'));
   };
   if (!obake) {
     working = false; // 運んでいる途中で隠された前の動きの分
@@ -301,6 +302,7 @@ export async function play({ root, scroller, obake, before, prevLoc, nowLoc }: P
     await obakeTo(obake, x - m.dx, y - m.dy, dur);
     obake.classList.remove('grab');
     await a.finished.catch(() => {});
+    m.el.classList.remove('moving');
     m.el.style.zIndex = '';
     await wait(120);
     drawArrows(root);

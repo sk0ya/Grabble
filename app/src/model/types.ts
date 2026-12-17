@@ -36,6 +36,8 @@ export interface Island {
   shape: Shape;
   nodes: GNode[];
   edges: Edge[];
+  /** 題と同じ言葉の行。題そのものとして扱い、項目には並べない（settleTitles）。 */
+  lines?: string[];
 }
 
 export interface Struct {

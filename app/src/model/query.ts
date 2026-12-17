@@ -7,6 +7,7 @@ export const textOf = (s: State, id: string) => s.lines.find((l) => l.id === id)
 /** 置き場所が決まっている行（どこかの項目か未分類にある行）。 */
 export function placed(st: Struct | null): Set<string> {
   const p = new Set(st?.loose ?? []);
+  for (const i of islandsOf(st)) for (const l of i.lines ?? []) p.add(l);
   for (const n of allNodes(st)) for (const l of n.lines) p.add(l);
   return p;
 }
@@ -14,7 +15,10 @@ export function placed(st: Struct | null): Set<string> {
 /** 行 → 入っている話題の id（未分類は '~'）。 */
 export function lineHome(st: Struct | null): Map<string, string> {
   const m = new Map<string, string>();
-  for (const i of islandsOf(st)) for (const n of i.nodes) for (const l of n.lines) m.set(l, i.id);
+  for (const i of islandsOf(st)) {
+    for (const l of i.lines ?? []) m.set(l, i.id);
+    for (const n of i.nodes) for (const l of n.lines) m.set(l, i.id);
+  }
   for (const l of st?.loose ?? []) m.set(l, '~');
   return m;
 }
@@ -96,6 +100,7 @@ export function trail(s: State): TrailStep[] {
 export function locations(st: Struct | null): Map<string, string> {
   const m = new Map<string, string>();
   for (const i of islandsOf(st)) for (const n of i.nodes) m.set(n.id, `${i.id}/${n.parent ?? ''}`);
+  for (const i of islandsOf(st)) for (const l of i.lines ?? []) m.set('t' + l, `${i.id}/`);
   for (const l of st?.loose ?? []) m.set('z' + l, '~');
   return m;
 }

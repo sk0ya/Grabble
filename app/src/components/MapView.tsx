@@ -138,6 +138,12 @@ export function MapView({ state: s, prevIds }: Props) {
           <article key={i.id} className={`island${i.shape === 'flow' ? ' fl' : ''}${isNew(i.id) ? ' new' : ''}`} id={`isl-${i.id}`}>
             <div className="title" data-islt={i.id}>
               {i.title || 'メモ'}
+              {/* 題にまとまった行。ふだんは見えず、おばけが題まで運んでくる間だけ見える */}
+              {i.lines?.map((l) => (
+                <span key={l} className="tline" data-n={'t' + l} data-src={l} aria-hidden="true">
+                  {textOf(s, l)}
+                </span>
+              ))}
               <small>{i.shape === 'flow' ? 'フロー図' : 'ツリー'}</small>
             </div>
             {i.shape === 'flow' ? <Flow s={s} isl={i} isNew={isNew} /> : <Tree s={s} isl={i} isNew={isNew} />}

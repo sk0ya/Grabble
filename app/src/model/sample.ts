@@ -86,7 +86,9 @@ export function dropSample(s: State): State {
 
 function withoutSample(st: Struct): Struct {
   const own = (ls: string[]) => ls.filter((l) => !sampleIds.has(l));
+  const loose = own(st.loose);
   const islands = st.islands.flatMap((i) => {
+    const titled = own(i.lines ?? []);
     const by = new Map(i.nodes.map((n) => [n.id, n]));
     // サンプルの行だけの項目は消えるので、その下に人の行があれば1つ上へつなぎ直す
     const gone = (n: GNode) => n.lines.length > 0 && !own(n.lines).length;
@@ -98,14 +100,18 @@ function withoutSample(st: Struct): Struct {
     const keep = new Set<string>();
     for (const n of i.nodes)
       if (own(n.lines).length) for (let id: string | null = n.id; id && !keep.has(id); id = up(by.get(id)!.parent)) keep.add(id);
-    if (!keep.size) return [];
+    if (!keep.size) {
+      loose.push(...titled);
+      return [];
+    }
     return [
       {
         ...i,
+        lines: titled,
         nodes: i.nodes.filter((n) => keep.has(n.id)).map((n) => ({ ...n, parent: up(n.parent), lines: own(n.lines) })),
         edges: i.edges.filter((e) => keep.has(e.from) && keep.has(e.to)),
       },
     ];
   });
-  return { islands, loose: own(st.loose) };
+  return { islands, loose };
 }

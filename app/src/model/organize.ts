@@ -1,6 +1,6 @@
 import { nextId } from './move';
 import { lineHome, islandsOf, placed } from './query';
-import type { Edge, GNode, Island, State, Struct } from './types';
+import { isQ, type Edge, type GNode, type Island, type State, type Struct } from './types';
 
 /**
  * 返事の形。前回の形があるふだんの整理は、変える操作だけを返してもらう（ops）。木を丸ごと返す（full）のは、
@@ -32,18 +32,23 @@ ${rules}
 
 島と置き場:
 - 話題ごとに「島」を作る。1つの島は1つの話題で、題（title、15字以内）を持つ。
-- 新しい行は、既存の島の話題にはっきり関係するときだけその島に入れる。関係が薄いのに無理に入れない。迷ったら入れない。
+- 新しい行は、既存の島の中身と同じ話題か、同じ種類の仲間なら、その島に入れる。見比べるのは題ではなく中身の行。関係が薄いのに無理に入れない。
+- 題は、今ある行に付けた仮の名前。中身の仲間なのに今の題では狭すぎる行が来たら、未分類にせず、題を一段広い言葉に直してその島に入れる。loose の行や別の島も、題を一段広げれば同じ種類として並ぶなら一緒にする。
+  例：題「日本語と国語」（日本語・国語）に「数学」→ 題を「教科」に直して入れる。題「犬」（柴犬・プードル）に「三毛猫」→ 題を「ペット」に直して入れる。
+- 広げてよいのは、並べた行がどれも「その題の一種」と自然に言えるときだけ。用事・困りごと・感想のような文を、「生活」「やること」「その他」のような何でも入る題で束ねない。
+- 題は「○○と○○」のように行をつないだものにせず、まとめて呼ぶ言葉にする。
 - どの島にも関係しない行は、関係する行が他にもう1つ以上あれば新しい島を立てる。仲間がいない単発の行は loose（未分類）に置く。
 - loose の行に仲間の行が来たら、両方を新しい島（または関係する既存の島）へ移す。
 - loose が5行以上たまったら、広い括り（生活、娯楽、など）でまとめられる2行以上は島にしてよい。
 - 島が2行ずつのように細かく割れすぎたら、同じ関心から出ている島はまとめる。
-- 島の題は中身が変わったときだけ直す。
-- 島の題をそのまま繰り返すだけの最上位ノード（題「日本語の分類方法」に対して「日本語」など）は作らない。題が話題を表すので、中身を直接並べる。その行は中身のノードのどれかに入れるか、ラベルを中身に合わせる。
+- 島の題は、中身に合わなくなったときだけ直す。
+- 島の題をそのまま繰り返すだけの最上位ノード（題「日本語の分類方法」に対して「日本語」など）は作らない。題が話題を表すので、中身を直接並べる。
+- 題と同じ言葉だけの行（題「スポーツ」に対する行「スポーツ」）は、題そのものなので島の lines に入れる。ノードにも loose にもしない。
 
 島の中の形:
 - 形は2種類。"tree" は並ぶ・分類する・分解するもの（マインドマップのような階層）。"flow" は順番・因果・流れがあるもの（箱と矢印）。島ごとに選ぶ。形の指定があればそれに従う。
-- 前回の形があるときは、それを最小限だけ変えて新しい行を足す。既存の島とノードの id は必ずそのまま使い、ラベルや親を変えるのは明らかに良くなるときか、人の指摘があるときだけ。
-- 行のあるノードは、画面では打った文がそのまま出る（label は短い要約でよい）。まとめの見出しノード（lines が空）は label が見出しになる。足してよいが、増やしすぎない。
+- 前回の形があるときは、それを最小限だけ変えて新しい行を足す。既存の島とノードの id は必ずそのまま使い（題を広げるときも、新しい島を作らず今の島の題を直す）、ラベルや親を変えるのは明らかに良くなるときか、人の指摘があるときだけ。
+- 行を表すノードには、必ず lines にその行の id を書く。行のあるノードは、画面では打った文がそのまま出る（label は短い要約でよい）。まとめの見出しノード（lines が空）は label が見出しになる。足してよいが、増やしすぎない。
 - 問い（? で始まる行、または疑問・未決の内容）のノードは q を true にする。
 - pinned が true のノードは、人が手で置いた場所。その島と親を変えず${ops ? '、中の行も動かさない' : '、pinned: true のまま返す'}。
 - flow のとき edges に矢印（from から to へ、同じ島の中だけ）を入れる。label は短い動詞か空文字。上位の箱（parent が null）が流れの1段で、その中の項目は parent でぶら下げる。tree のとき edges は空。
@@ -59,10 +64,10 @@ ${s.lines.map((l) => `${l.id}: ${l.text}`).join('\n')}`;
 }
 
 const FULL_SPEC = `全体:
-- すべての行を、どれか1つのノードの lines か loose にちょうど1回入れる。消えた行は外す。
+- すべての行を、どれか1つのノードの lines か、島の lines（題と同じ言葉の行だけ）か、loose にちょうど1回入れる。消えた行は外す。
 - 新しい島の id は "i" と数字、新しいノードの id は "n" と数字で、全体で既存と重ならないもの。
 
-出力は次の形の JSON だけ（parent・q・pinned・edges は要るときだけ書く）:
+出力は次の形の JSON だけ（ノードの lines は必ず書く。parent・q・pinned・edges と、題の行を表す島の lines は要るときだけ）:
 {"islands":[{"id":"i1","title":"…","shape":"tree か flow","nodes":[{"id":"n1","label":"…","lines":["L1"]},{"id":"n2","label":"…","parent":"n1","lines":["L2"],"q":true}],"edges":[{"from":"n1","to":"n2","label":""}]}],"loose":["L9"]}`;
 
 /** 差分で返してもらうときの返事の形。新しい id はこちらで決めて本文で渡す（任せると既存の id と重ねることがある）。
@@ -70,10 +75,10 @@ const FULL_SPEC = `全体:
 const OPS_SPEC = `出力は、前回の形を変える操作だけを並べた JSON だけ。書かなかった部分は前回のまま残る（消えた行はこちらで外す）:
 {"ops":[{"put":"L12","to":"n3"},{"island":"i3","title":"…","shape":"tree"},{"node":"n14","in":"i3","label":"…","lines":["L9","L13"]}]}
 操作は次のとおり（キーは要るものだけ書く）:
-- {"put":"L…","to":"n…"} 行を既存のノードへ入れる（前の場所からは外れる）。{"put":"L…","to":"loose"} は未分類へ。
+- {"put":"L…","to":"n…"} 行を既存のノードへ入れる（前の場所からは外れる）。{"put":"L…","to":"loose"} は未分類へ。題と同じ言葉の行は {"put":"L…","to":"i…"} で題へ。
 - {"node":"n…","in":"i…","parent":"n…","label":"…","lines":["L…"],"q":true} 新しいノード。lines の行はここへ移る。
 - {"island":"i…","title":"…","shape":"tree か flow"} 新しい島。中身は node で入れる。
-- {"of":"n… か i…","label":"…","parent":"n…","title":"…","shape":"…"} 既存のノードや島を直す（直すキーだけ）。
+- {"of":"n… か i…","label":"…","parent":"n…","title":"…","shape":"…"} 既存のノードや島を直す（直すキーだけ）。題を広げるのは {"of":"i1","title":"教科"}。
 - {"merge":"i…","into":"i…"} 島の中身をまるごと別の島へ移す。
 - {"edge":["n…","n…"],"label":"…"} 矢印を足す（flow のとき）。
 新しい島とノードの id は、本文で指定したものを順に使う。
@@ -123,6 +128,7 @@ export function applyOps(base: Struct, v: unknown, s: State): OpsResult | null {
   const take = (l: string) => {
     if (!lineIds.has(l) || holder(l)?.pinned) return false;
     for (const n of st.islands.flatMap((i) => i.nodes)) n.lines = n.lines.filter((x) => x !== l);
+    for (const i of st.islands) if (i.lines) i.lines = i.lines.filter((x) => x !== l);
     st.loose = st.loose.filter((x) => x !== l);
     return true;
   };
@@ -140,7 +146,9 @@ export function applyOps(base: Struct, v: unknown, s: State): OpsResult | null {
         if ((ok = take(l))) st.loose.push(l);
       } else {
         const t = nodeAt(o.to);
+        const i = t ? undefined : island(o.to);
         if (t && lineIds.has(l) && (ok = take(l))) t.n.lines.push(l);
+        else if (i && (ok = take(l))) (i.lines ??= []).push(l); // 題と違う言葉なら settleTitles が項目に戻す
       }
     } else if (o.island != null) {
       st.islands.push({
@@ -190,6 +198,8 @@ export function applyOps(base: Struct, v: unknown, s: State): OpsResult | null {
         const ids = new Set(go.map((n) => n.id));
         for (const n of go) if (n.parent && !ids.has(n.parent)) n.parent = null;
         b.nodes.push(...go);
+        (b.lines ??= []).push(...(a.lines ?? [])); // 題が違えば settleTitles が項目に戻す
+        a.lines = [];
         b.edges.push(...a.edges.filter((e) => ids.has(e.from) && ids.has(e.to)));
         a.nodes = a.nodes.filter((n) => n.pinned);
         a.edges = a.edges.filter((e) => !ids.has(e.from) && !ids.has(e.to));
@@ -227,6 +237,7 @@ export function compactStruct(st: Struct): unknown {
     islands: st.islands.map((i) => ({
       id: i.id,
       title: i.title,
+      ...(i.lines?.length ? { lines: i.lines } : {}),
       shape: i.shape,
       nodes: i.nodes.map((n) => ({
         id: n.id,
@@ -332,10 +343,70 @@ export function cleanStruct(v: unknown, s: State): Struct | null {
       .filter((e) => e && by.has(String(e.from)) && by.has(String(e.to)))
       .map((e) => ({ from: String(e.from), to: String(e.to), label: String(e.label ?? '').slice(0, 40) }));
     const shape = s.force !== 'auto' ? s.force : raw.shape === 'flow' ? 'flow' : 'tree';
-    out.push({ id: iid, title: String(raw.title ?? '').slice(0, 80), shape, nodes, edges });
+    const titled = (Array.isArray(raw.lines) ? raw.lines : []).map(String).filter((x) => lineIds.has(x));
+    out.push({ id: iid, title: String(raw.title ?? '').slice(0, 80), shape, nodes, edges, lines: titled });
   }
   const loose = (Array.isArray(o.loose) ? o.loose : [])
     .map(String)
     .filter((x) => lineIds.has(x) && !used.has(x));
-  return { islands: out, loose: [...new Set(loose)] };
+  return settleTitles({ islands: out, loose: [...new Set(loose)] }, s);
+}
+
+/** 題と行が同じ言葉かを見るための形（全角半角・大小・前後の空白・文末の句点の違いは同じとみなす）。 */
+const word = (t: string) => t.normalize('NFKC').trim().toLowerCase().replace(/[。．.!！\s]+$/, '');
+
+/**
+ * 題と同じ言葉の行は題そのものとして島に持たせ、題の下に同じ言葉を並べない。Claude がどこに置いても
+ * （項目・未分類・置き忘れ）ここで揃える。題が変わって言葉が合わなくなった行は、項目に戻す。
+ * 問いの行と、人が手で置いた項目はそのまま。
+ */
+function settleTitles(st: Struct, s: State): Struct {
+  const textOf = new Map(s.lines.map((l) => [l.id, l.text]));
+  const inNodes = new Set(st.islands.flatMap((i) => i.nodes.flatMap((n) => n.lines)));
+  const taken = new Set<string>();
+  for (const i of st.islands) {
+    const same = (l: string) => {
+      const t = textOf.get(l) ?? '';
+      return !isQ(t) && word(t) !== '' && word(t) === word(i.title);
+    };
+    const titled: string[] = [];
+    for (const l of i.lines ?? []) {
+      if (inNodes.has(l) || taken.has(l)) continue;
+      taken.add(l);
+      if (same(l)) titled.push(l);
+      else i.nodes.push({ id: nextId(st, 'n'), label: textOf.get(l) ?? '', parent: null, lines: [l], q: isQ(textOf.get(l) ?? '') });
+    }
+    const linked = new Set(i.edges.flatMap((e) => [e.from, e.to]));
+    for (const n of [...i.nodes]) {
+      const mine = n.lines.filter(same);
+      if (!mine.length || n.pinned || n.q) continue;
+      if (mine.length === n.lines.length) {
+        if (i.nodes.length === 1 || linked.has(n.id)) continue; // 中身が空になる・矢印が切れるなら残す
+        i.nodes = i.nodes.filter((x) => x !== n);
+        for (const c of i.nodes) if (c.parent === n.id) c.parent = n.parent;
+      } else n.lines = n.lines.filter((l) => !same(l));
+      mine.forEach((l) => taken.add(l));
+      titled.push(...mine);
+    }
+    for (const l of s.lines)
+      if (!inNodes.has(l.id) && !taken.has(l.id) && same(l.id)) {
+        taken.add(l.id);
+        titled.push(l.id);
+      }
+    i.lines = titled;
+  }
+  // 行の番号を書き忘れた項目（見出しの言葉が、置き場所の無い行の文と同じ）には、その行を持たせる
+  const home = () => new Set([...taken, ...st.islands.flatMap((i) => i.nodes.flatMap((n) => n.lines))]);
+  let at = home();
+  for (const n of st.islands.flatMap((i) => i.nodes)) {
+    if (n.lines.length) continue;
+    const l = s.lines.find((x) => !at.has(x.id) && word(x.text) !== '' && word(x.text) === word(n.label));
+    if (!l) continue;
+    n.lines = [l.id];
+    at = home();
+  }
+  // それでも置き場所の無い行は未分類へ（置き忘れで「まだ整理されていない」まま残さない）
+  st.loose = st.loose.filter((l) => !at.has(l));
+  for (const l of s.lines) if (!at.has(l.id) && !st.loose.includes(l.id)) st.loose.push(l.id);
+  return st;
 }
