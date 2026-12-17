@@ -6,7 +6,7 @@ import { attachDrag } from './drag';
 import { askClaude, canAskClaude, loadState, saveState, type ClaudeReply } from './host';
 import { toMarkdown } from './model/markdown';
 import { moveTo } from './model/move';
-import { cleanStruct, organizePrompt, parseJson, reflectPrompt } from './model/organize';
+import { applyOps, cleanStruct, organizeMode, organizePrompt, parseJson, reflectPrompt } from './model/organize';
 import { allNodes, disp, idsOf, locations, placed, questions, textOf, trail } from './model/query';
 import { freshState } from './model/sample';
 import { isQ, isRule, type Force, type State, type Usage } from './model/types';
@@ -98,11 +98,15 @@ export default function App() {
     again.current = false;
     setStatus({ text: rethink ? '全体を整理し直しています…' : '整理しています…', kind: 'busy' });
     const snap = stamp(cur);
+    const mode = organizeMode(cur, rethink);
     try {
       const r = await askClaude(organizePrompt(cur, rethink), rethink ? 'smart' : 'fast');
       busy.current = false;
       const now = sRef.current!;
-      const st = cleanStruct(parseJson(r.text), now);
+      const reply = parseJson(r.text);
+      // 差分は待っている間に人が手で動かした分も含めて、今の形に当てる
+      const ops = mode === 'ops' && now.struct ? applyOps(now.struct, reply, now) : null;
+      const st = cleanStruct(ops ? ops.struct : reply, now);
       if (!st) {
         update((x) => ({ ...x, usage: addUsage(x.usage, r.usage) }));
         return setStatus({ text: 'Claude の応答を読み取れませんでした。「今すぐ整理」で再試行してください', kind: 'err' });

@@ -10,7 +10,8 @@ export type DropTarget =
 
 const numOf = (x: string) => Number(String(x).replace(/^\D+/, '')) || 0;
 
-function nextId(st: Struct, p: 'i' | 'n'): string {
+/** まだ使われていない次の id（話題は i、項目は n と数字）。 */
+export function nextId(st: Struct, p: 'i' | 'n'): string {
   let m = 0;
   for (const i of st.islands) {
     if (p === 'i') m = Math.max(m, numOf(i.id));

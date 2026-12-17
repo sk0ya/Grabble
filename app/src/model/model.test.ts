@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { toMarkdown } from './markdown';
 import { moveTo } from './move';
-import { cleanStruct, compactStruct, organizePrompt, parseJson } from './organize';
+import { applyOps, cleanStruct, compactStruct, organizeMode, organizePrompt, parseJson } from './organize';
 import { disp, locations, questions, trail } from './query';
 import { sampleState } from './sample';
 import type { State } from './types';
@@ -157,5 +157,103 @@ describe('organizePrompt', () => {
     expect(c).not.toContain('"edges":[]');
     expect(c.length).toBeLessThan(JSON.stringify(s.struct).length);
     expect(cleanStruct(JSON.parse(c), s)).toEqual(cleanStruct(s.struct, s));
+  });
+});
+
+describe('applyOps（差分の返事）', () => {
+  const withLine = (text: string) => {
+    const s = sampleState();
+    return { ...s, lines: [...s.lines, { id: 'L10', text }] };
+  };
+  const apply = (s: State, ops: unknown[]) => {
+    const r = applyOps(s.struct!, { ops }, s)!;
+    return { ...r, s: { ...s, struct: cleanStruct(r.struct, s) } };
+  };
+
+  it('ふだんは差分、最初と見直しは丸ごとで頼み、差分には次の新しい id を渡す', () => {
+    const s = sampleState();
+    expect(organizeMode(s, false)).toBe('ops');
+    expect(organizeMode(s, true)).toBe('full');
+    expect(organizeMode({ ...s, struct: null }, false)).toBe('full');
+    const p = organizePrompt(s, false);
+    expect(p).toContain('{"ops":[');
+    expect(p).toContain('新しい島の id は i3 から、新しいノードの id は n12・n13');
+    expect(organizePrompt(s, true)).toContain('{"islands":[');
+  });
+
+  it('行を既存の項目・未分類へ置き、新しい話題と項目を作る', () => {
+    const { s, applied, skipped } = apply(withLine('牛乳も切れてる'), [
+      { island: 'i3', title: '買い物', shape: 'tree' },
+      { node: 'n12', in: 'i3', label: '切れているもの', lines: ['L9', 'L10'] },
+      { put: 'L8', to: 'n10' },
+    ]);
+    expect([applied, skipped]).toEqual([3, 0]);
+    expect(nodeIn(s, 'i3', 'n12')?.lines).toEqual(['L9', 'L10']);
+    expect(s.struct!.loose).toEqual([]);
+    expect(nodeIn(s, 'i2', 'n10')?.lines).toEqual(['L7', 'L8']);
+    // 行が出ていって空になった項目（AIの今後）は消える
+    expect(nodeIn(s, 'i2', 'n11')).toBeUndefined();
+  });
+
+  it('既にある id で作ろうとしたら空いている id に振り直し、同じ返事の中の参照も追う', () => {
+    const { s } = apply(withLine('牛乳も切れてる'), [
+      { island: 'i1', title: '買い物' },
+      { node: 'n11', in: 'i1', label: '卵', lines: ['L9'] },
+      { put: 'L10', to: 'n11' },
+    ]);
+    const shop = s.struct!.islands.find((i) => i.title === '買い物')!;
+    expect(shop.id).toBe('i3');
+    expect(shop.nodes.map((n) => [n.id, n.lines])).toEqual([['n12', ['L9', 'L10']]]);
+    expect(nodeIn(s, 'i2', 'n11')?.lines).toEqual(['L8']);
+    expect(s.struct!.islands.find((i) => i.id === 'i1')!.title).toBe('メモリが重い件');
+  });
+
+  it('知らない id を指す操作は捨て、どこにも置かれなかった新しい行は未分類へ入れる', () => {
+    const { s, applied, skipped } = apply(withLine('PerfView で測る'), [
+      { put: 'L10', to: 'n99' },
+      { node: 'n12', in: 'i9', lines: ['L10'] },
+      { merge: 'i1', into: 'i7' },
+      'ゴミ',
+    ]);
+    expect([applied, skipped]).toEqual([0, 4]);
+    expect(s.struct!.loose).toEqual(['L9', 'L10']);
+  });
+
+  it('人が手で置いた項目は、話題・親・中の行を動かさない', () => {
+    const base = sampleState();
+    base.struct!.islands[1].nodes[1].pinned = true; // n11 AIの今後
+    const { s, skipped } = apply(base, [
+      { put: 'L8', to: 'n2' },
+      { of: 'n11', parent: 'n10', label: 'AI のこれから' },
+      { merge: 'i2', into: 'i1' },
+    ]);
+    expect(skipped).toBe(1);
+    const n11 = nodeIn(s, 'i2', 'n11')!;
+    expect([n11.lines, n11.parent, n11.label]).toEqual([['L8'], null, 'AI のこれから']);
+    expect(nodeIn(s, 'i1', 'n10')?.lines).toEqual(['L7']);
+  });
+
+  it('題・ラベル・親を直し、話題をまとめ、フロー図の矢印を足す', () => {
+    const { s } = apply(sampleState(), [
+      { of: 'i2', title: 'AI の話', shape: 'flow' },
+      { of: 'n11', parent: 'n10', label: 'これから' },
+      { edge: ['n10', 'n11'], label: '先は' },
+      { edge: ['n10', 'n2'] },
+    ]);
+    const i2 = s.struct!.islands.find((i) => i.id === 'i2')!;
+    expect([i2.title, i2.shape]).toEqual(['AI の話', 'flow']);
+    expect(nodeIn(s, 'i2', 'n11')?.parent).toBe('n10');
+    expect(i2.edges).toEqual([{ from: 'n10', to: 'n11', label: '先は' }]);
+
+    const m = apply(sampleState(), [{ merge: 'i2', into: 'i1' }]).s;
+    expect(m.struct!.islands.map((i) => i.id)).toEqual(['i1']);
+    expect(nodeIn(m, 'i1', 'n10')?.lines).toEqual(['L7']);
+  });
+
+  it('ops の形でない返事は null（丸ごとの返事として読む）', () => {
+    const s = sampleState();
+    expect(applyOps(s.struct!, { islands: [] }, s)).toBeNull();
+    expect(applyOps(s.struct!, null, s)).toBeNull();
+    expect(applyOps(s.struct!, { ops: [] }, s)!.struct).toEqual(s.struct);
   });
 });
