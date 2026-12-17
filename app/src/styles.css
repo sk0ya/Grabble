@@ -169,7 +169,13 @@ body.dragging, body.dragging * { cursor: grabbing !important; }
 
 /* ── 幅と置き場所による違い（共通の指定より後ろに置く） ── */
 /* 入力した行を畳むボタンは狭い幅でだけ出す */
-.side .toggle { display: none; }
+/* 入力した行の見出し。押すと畳む・開く */
+.side .toggle { display: block; text-align: left; border: 0; background: none; padding: 0; min-height: 24px; color: var(--mute); font-weight: 600; }
+.side .toggle:hover { color: var(--ink); }
+.side:not(.open) .lines, .side:not(.open) .rules, .side:not(.open) .rules-h, .side:not(.open) .clear { display: none; }
+/* 畳むと下の1行になり、空いた幅を整理結果に回す */
+main.folded { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+main.folded > .side { padding-block: 5px; }
 /* 説明は広い幅では長い版、狭い幅では短い版 */
 .hint .short { display: none; }
 /* 狭い幅（Loomo の右の領域など）：整理結果を上の大部分に、入力した行は下に低く畳み、入力欄は常に一番下に見せる */
@@ -179,10 +185,6 @@ body.dragging, body.dragging * { cursor: grabbing !important; }
   section.side { max-height: 40vh; }
   .note { padding: 3px 8px; }
   .note button { min-height: 24px; padding: 1px 8px; }
-  /* 入力した行の一覧は1行に畳み、押すと開く（整理結果に全部の行が出ているので、普段は畳んでおく） */
-  .side .plain { display: none; }
-  .side .toggle { display: block; text-align: left; border: 0; background: none; padding: 0; min-height: 24px; color: var(--mute); font-weight: 600; }
-  .side:not(.open) .lines, .side:not(.open) .rules, .side:not(.open) .rules-h, .side:not(.open) .clear { display: none; }
   .lines { min-height: 40px; }
   .mapwrap { min-height: 60px; }
   footer { padding: 4px 6px 6px; }

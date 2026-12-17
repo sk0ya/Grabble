@@ -15,15 +15,25 @@ import { drawArrows, play, rects, reduced, startWander, stopMotion } from './mot
 /** 入力が止まってから整理するまでの間。 */
 const IDLE_MS = 1800;
 
-/** おばけを出すか。メモではなく見た目の好みなので、ワークスペースごとのメモとは別に覚える。 */
-const OBAKE_KEY = 'grabble.obake';
-const loadObake = () => {
+/** 画面の見た目の好み。メモではないので、ワークスペースごとのメモとは別に、全体で1つ覚える。 */
+const loadPref = (key: string, fallback: boolean) => {
   try {
-    return localStorage.getItem(OBAKE_KEY) !== 'off';
+    const v = localStorage.getItem('grabble.' + key);
+    return v === null ? fallback : v !== 'off';
   } catch {
-    return true;
+    return fallback;
   }
 };
+const savePref = (key: string, on: boolean) => {
+  try {
+    localStorage.setItem('grabble.' + key, on ? 'on' : 'off');
+  } catch {
+    /* 覚えられなくても、この画面では切り替わる */
+  }
+};
+
+/** 縦に積む狭い幅か（styles.css の幅の区切りと同じ値）。 */
+const NARROW = matchMedia('(max-width: 820px)');
 
 type Status = { text: string; kind?: 'busy' | 'err' };
 
@@ -48,9 +58,12 @@ export default function App() {
   const [meta, setMeta] = useState<string | null>(null);
   const [copyText, setCopyText] = useState<string | null>(null);
   const [undo, setUndo] = useState<State | null>(null);
-  const [showObake, setShowObake] = useState(loadObake);
-  /** 狭い幅で、入力した行の一覧を開いているか（広い幅では常に出す）。 */
-  const [sideOpen, setSideOpen] = useState(false);
+  const [showObake, setShowObake] = useState(() => loadPref('obake', true));
+  /** 入力した行の一覧を開いているか。狭い幅と広い幅で別々に覚える（狭い幅では、初めは畳んで整理結果に高さを回す）。 */
+  const [narrow, setNarrow] = useState(NARROW.matches);
+  const [openWide, setOpenWide] = useState(() => loadPref('lines.wide', true));
+  const [openNarrow, setOpenNarrow] = useState(() => loadPref('lines.narrow', false));
+  const sideOpen = narrow ? openNarrow : openWide;
 
   const mapWrap = useRef<HTMLDivElement>(null);
   const toolbar = useRef<HTMLDivElement>(null);
@@ -155,6 +168,12 @@ export default function App() {
     });
   }, [s?.struct]);
 
+  useEffect(() => {
+    const on = () => setNarrow(NARROW.matches);
+    NARROW.addEventListener('change', on);
+    return () => NARROW.removeEventListener('change', on);
+  }, []);
+
   // 矢印は描くたびに引き直す（大きさが変わったときも）
   useLayoutEffect(() => drawArrows(mapWrap.current));
   useEffect(() => {
@@ -169,7 +188,7 @@ export default function App() {
   useLayoutEffect(() => {
     const ul = linesEl.current;
     if (ul) ul.scrollTop = ul.scrollHeight;
-  }, [s?.lines.length]);
+  }, [s?.lines.length, sideOpen]);
 
   useEffect(() => {
     const area = mapWrap.current;
@@ -227,11 +246,12 @@ export default function App() {
   const toggleObake = () => {
     const on = !showObake;
     setShowObake(on);
-    try {
-      localStorage.setItem(OBAKE_KEY, on ? 'on' : 'off');
-    } catch {
-      /* 覚えられなくても、この画面では切り替わる */
-    }
+    savePref('obake', on);
+  };
+
+  const toggleSide = () => {
+    (narrow ? setOpenNarrow : setOpenWide)(!sideOpen);
+    savePref(narrow ? 'lines.narrow' : 'lines.wide', !sideOpen);
   };
 
   const reflect = async () => {
@@ -301,7 +321,7 @@ export default function App() {
           思いついたことを下の欄に1行ずつ入力してください。入力が少し止まると、Claude が話題ごとに整理します。項目はドラッグして自分で動かすこともできます。
         </p>
       </header>
-      <main>
+      <main className={sideOpen ? undefined : 'folded'}>
         <section aria-label="整理結果">
           <div className="row toolbar" ref={toolbar}>
             <div className="seg" role="group" aria-label="表示形式">
@@ -420,8 +440,7 @@ export default function App() {
               </button>
             </div>
           )}
-          <h2 className="plain">入力した行（{s.lines.length}）</h2>
-          <button className="toggle" aria-expanded={sideOpen} onClick={() => setSideOpen(!sideOpen)}>
+          <button className="toggle" aria-expanded={sideOpen} onClick={toggleSide} title={sideOpen ? '畳む' : '開く'}>
             {sideOpen ? '▾' : '▸'} 入力した行（{s.lines.length}）{s.rules.length > 0 ? `・指示（${s.rules.length}）` : ''}
           </button>
           <ul className="lines" ref={linesEl}>
